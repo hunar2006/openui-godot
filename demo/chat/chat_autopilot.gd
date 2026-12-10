@@ -86,9 +86,10 @@ func _find(node: Node, match: Callable) -> Node:
 	return null
 
 
-func _shot(name: String) -> void:
+func _shot(shot_name: String) -> void:
 	if _shots == "":
 		return
 	_count += 1
 	await RenderingServer.frame_post_draw
-	get_viewport().get_texture().get_image().save_png("%s/%02d_%s.png" % [_shots, _count, name])
+	DirAccess.make_dir_recursive_absolute(_shots)
+	get_viewport().get_texture().get_image().save_png("%s/%02d_%s.png" % [_shots, _count, shot_name])

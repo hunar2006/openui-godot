@@ -5,7 +5,8 @@
   "description": "Node scripts that export the OpenUI default library and generate parser test fixtures from the reference implementation.",
   "scripts": {
     "export-library": "node export_library.mjs",
-    "gen-fixtures": "node gen_fixtures.mjs"
+    "gen-fixtures": "node gen_fixtures.mjs",
+    "gen-messages": "node gen_messages.mjs"
   },
   "devDependencies": {
     "@openuidev/lang-core": "1.3.0",
