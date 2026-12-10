@@ -1,7 +1,7 @@
 extends SceneTree
 ## Headless test runner.
 ##   godot --headless --import
-##   godot --headless -s tests/run_tests.gd [-- fixture_name] [-- --quick]
+##   godot --headless -s tests/run_tests.gd [-- fixture_name | suites] [--quick]
 ##
 ## Parses every fixture in tests/fixtures with the GDScript parser and compares
 ## the result with the lang-core output stored in tests/expected, for the full
@@ -33,8 +33,9 @@ func _initialize() -> void:
 		_dump(lib, only, at)
 		quit(0)
 		return
-	_test_parser_fixtures(lib, only, quick)
-	if only == "":
+	if only != "suites":
+		_test_parser_fixtures(lib, only, quick)
+	if only == "" or only == "suites":
 		_run_suite("res://tests/test_library.gd")
 		_run_suite("res://tests/test_runtime.gd")
 	print("\n%d checks, %d failures, %.1fs" % [_checks, _failures, (Time.get_ticks_msec() - started) / 1000.0])
