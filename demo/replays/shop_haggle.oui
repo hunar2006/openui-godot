@@ -1,0 +1,8 @@
+$offer = [20]
+root = Card([CardHeader("Haggling with Mira", "She drums her fingers on the counter"), talk, slider, verdict, deal, buttons])
+talk = TextContent("A Healing Potion goes for **25 gold**. Make me an offer, but don't insult me.")
+slider = Slider("offer", "discrete", 10, 25, 1, [20], "Your offer in gold", {}, $offer)
+verdict = TextCallout($offer[0] >= 20 ? "success" : "warning", $offer[0] >= 20 ? "Mira nods slowly" : "Mira laughs", $offer[0] >= 20 ? "\"" + $offer[0] + " gold. I can live with that.\"" : "\"" + $offer[0] + " gold? Try again, friend.\"")
+haggle = Mutation("haggle", {item: "Healing Potion", offer: $offer[0]})
+deal = haggle.status == "success" ? Callout("success", "Deal!", "A Healing Potion is yours for " + $offer[0] + " gold.") : haggle.status == "error" ? Callout("warning", "No deal", haggle.error) : null
+buttons = Buttons([Button("Make the offer", Action([@Run(haggle)]), "primary"), Button("Back to the wares", @ToAssistant("Show me your wares"), "secondary")])

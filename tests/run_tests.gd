@@ -16,6 +16,12 @@ var _checks := 0
 
 
 func _initialize() -> void:
+	# The root viewport becomes ready after _initialize, so scenes added to it
+	# only get _ready() calls if the tests start on the first frame.
+	_main.call_deferred()
+
+
+func _main() -> void:
 	var args := OS.get_cmdline_user_args()
 	var only := ""
 	var quick := false

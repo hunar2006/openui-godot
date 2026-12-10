@@ -1,0 +1,166 @@
+[gd_scene load_steps=6 format=3]
+
+[ext_resource type="Script" path="res://demo/shop/shop_demo.gd" id="1_shop"]
+[ext_resource type="Theme" path="res://addons/openui/theme/openui_theme_parchment.tres" id="2_theme"]
+[ext_resource type="Script" path="res://demo/shop/shop_world.gd" id="3_world"]
+[ext_resource type="Script" path="res://addons/openui/render/openui_renderer.gd" id="4_renderer"]
+[ext_resource type="Script" path="res://addons/openui/net/openui_chat_client.gd" id="5_client"]
+
+[node name="ShopDemo" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+theme = ExtResource("2_theme")
+script = ExtResource("1_shop")
+
+[node name="World" type="Control" parent="."]
+unique_name_in_owner = true
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("3_world")
+
+[node name="TopBar" type="PanelContainer" parent="."]
+layout_mode = 0
+offset_left = 16.0
+offset_top = 16.0
+offset_right = 420.0
+offset_bottom = 72.0
+theme_type_variation = &"OpenUICard"
+
+[node name="Row" type="HBoxContainer" parent="TopBar"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="Title" type="Label" parent="TopBar/Row"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"OpenUITitle"
+text = "Mira's Curios"
+
+[node name="CoinIcon" type="Label" parent="TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"OpenUIIcon"
+
+[node name="GoldLabel" type="Label" parent="TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"OpenUIHeading"
+text = "150 gold"
+
+[node name="Back" type="Button" parent="TopBar/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"OpenUIButtonSecondary"
+text = "Back to chat"
+
+[node name="BagPanel" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = 2
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 16.0
+offset_top = -150.0
+offset_right = 280.0
+offset_bottom = -16.0
+grow_vertical = 0
+theme_type_variation = &"OpenUICard"
+
+[node name="Column" type="VBoxContainer" parent="BagPanel"]
+layout_mode = 2
+
+[node name="Heading" type="Label" parent="BagPanel/Column"]
+layout_mode = 2
+theme_type_variation = &"OpenUIHeading"
+text = "Your bag"
+
+[node name="BagList" type="VBoxContainer" parent="BagPanel/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Dialogue" type="PanelContainer" parent="."]
+layout_mode = 1
+anchors_preset = -1
+anchor_left = 0.45
+anchor_right = 1.0
+anchor_bottom = 1.0
+offset_left = 8.0
+offset_top = 16.0
+offset_right = -16.0
+offset_bottom = -16.0
+grow_horizontal = 0
+grow_vertical = 2
+theme_type_variation = &"OpenUICard"
+
+[node name="Column" type="VBoxContainer" parent="Dialogue"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Header" type="HBoxContainer" parent="Dialogue/Column"]
+layout_mode = 2
+theme_override_constants/separation = 10
+
+[node name="Name" type="Label" parent="Dialogue/Column/Header"]
+layout_mode = 2
+theme_type_variation = &"OpenUITitle"
+text = "Mira"
+
+[node name="Role" type="Label" parent="Dialogue/Column/Header"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_type_variation = &"OpenUIMuted"
+text = "Merchant of the marsh road"
+
+[node name="ModeLabel" type="Label" parent="Dialogue/Column/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"OpenUISmall"
+
+[node name="Rule" type="HSeparator" parent="Dialogue/Column"]
+layout_mode = 2
+
+[node name="PlayerLine" type="Label" parent="Dialogue/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"OpenUIMuted"
+autowrap_mode = 3
+
+[node name="DialogueScroll" type="ScrollContainer" parent="Dialogue/Column"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Renderer" type="VBoxContainer" parent="Dialogue/Column/DialogueScroll"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+script = ExtResource("4_renderer")
+
+[node name="Composer" type="HBoxContainer" parent="Dialogue/Column"]
+layout_mode = 2
+
+[node name="Say" type="LineEdit" parent="Dialogue/Column/Composer"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+placeholder_text = "Say something to Mira, like \"any discounts?\""
+
+[node name="SayButton" type="Button" parent="Dialogue/Column/Composer"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"OpenUIButtonPrimary"
+text = "Say"
+
+[node name="Client" type="Node" parent="."]
+unique_name_in_owner = true
+script = ExtResource("5_client")
+replay_chars_per_second = 320.0

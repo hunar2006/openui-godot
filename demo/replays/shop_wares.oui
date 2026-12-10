@@ -1,0 +1,11 @@
+$pick = "Healing Potion"
+root = Stack([hello, wares, Stack([choose, purse], "row", "l", "end"), result, actions])
+hello = TextContent("Welcome, traveller! Finest goods this side of the marsh. Have a look, and mind the cat.", "large")
+wares = Card([CardHeader("Today's wares", "Prices in gold. Stock updates as you buy."), table], "sunk")
+shop = Query("get_shop", {}, {gold: 150, items: [{name: "Healing Potion", price: 25, stock: 5}]})
+table = Table([Col("Item", shop.items.name), Col("Price", shop.items.price, "number"), Col("In stock", shop.items.stock, "number")])
+choose = FormControl("Pick an item", Select("pick", @Each(shop.items, "it", SelectItem(it.name, it.name)), null, null, $pick))
+purse = MetricIndicatorInline("" + shop.gold + " gold", "in your purse")
+buy = Mutation("buy", {item: $pick})
+result = buy.status == "success" ? Callout("success", "Sold!", "One " + $pick + " for your bag. Pleasure doing business.") : buy.status == "error" ? Callout("error", "No deal", buy.error) : null
+actions = Buttons([Button("Buy", Action([@Run(buy), @Run(shop)]), "primary"), Button("Haggle", @ToAssistant("Can you do better on the price?"), "secondary"), Button("Tell me about the marsh", @ToAssistant("Tell me about the marsh"), "tertiary")])

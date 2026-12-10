@@ -1,15 +1,15 @@
 ## Renders an OpenUI Lang file to a PNG, for checking components by eye.
 ## Needs a display (use xvfb-run on a server):
-##   godot --rendering-driver opengl3 -s tools/render_oui.gd -- in.oui out.png [width] [light]
+##   godot --rendering-driver opengl3 -s tools/render_oui.gd -- in.oui out.png [width] [dark|light|parchment]
 extends SceneTree
 
 
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var width := int(args[2]) if args.size() > 2 else 900
-	var light := args.size() > 3 and args[3] == "light"
+	var theme_name: String = args[3] if args.size() > 3 else "dark"
 	var bg := ColorRect.new()
-	var theme: Theme = load("res://addons/openui/theme/openui_theme_%s.tres" % ("light" if light else "dark"))
+	var theme: Theme = load("res://addons/openui/theme/openui_theme_%s.tres" % theme_name)
 	bg.color = theme.get_color(&"background", &"OpenUI")
 	var margin := MarginContainer.new()
 	margin.theme = theme

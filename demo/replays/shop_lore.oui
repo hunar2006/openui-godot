@@ -1,0 +1,6 @@
+root = Card([CardHeader("The Whispering Marsh", "Mira leans in and lowers her voice"), story, tags, route, tips, buttons])
+story = TextContent("Three days east of here the road sinks into fog. Folk say the lights you see at night are lanterns of lost traders. I say they are hungry.")
+tags = TagBlock(["Fog", "Will o' wisps", "Sunken ruins", "Bog trolls"])
+route = Steps([StepsItem("Follow the reed path", "Stay on the planks. The water is deeper than it looks."), StepsItem("Light a lantern at the old shrine", "The wisps keep away from honest flame."), StepsItem("Cross before dusk", "The bog trolls wake when the frogs go quiet.")])
+tips = Accordion([AccordionItem("pack", "What should I pack?", [TextContent("Two Healing Potions, a Lantern and the Map of the Marsh. I happen to sell all three.")]), AccordionItem("pay", "Is it worth the trip?", [TextContent("The ruins hold old coin. Bring some back and spend it here.")])])
+buttons = Buttons([Button("Show me your wares", @ToAssistant("Show me your wares"), "primary"), Button("Can you do better on the price?", @ToAssistant("Can you do better on the price?"), "secondary")])

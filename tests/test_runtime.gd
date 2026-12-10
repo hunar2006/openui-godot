@@ -21,6 +21,7 @@ func run(runner: Object) -> void:
 	_test_queries()
 	_test_custom_component()
 	_test_theme_swap()
+	_test_shop_demo()
 
 
 func _renderer() -> OpenUIRenderer:
@@ -42,6 +43,14 @@ func _find(node: Node, cls: String, text := "") -> Node:
 		if text == "" or (c.get("text") != null and str(c.get("text")).contains(text)):
 			return c
 	return null
+
+
+## True when any Label or RichTextLabel under [param node] shows [param text].
+func _has_text(node: Node, text: String) -> bool:
+	for c in node.find_children("*", "Control", true, false):
+		if (c is Label and (c as Label).text.contains(text)) or (c is RichTextLabel and (c as RichTextLabel).get_parsed_text().contains(text)):
+			return true
+	return false
 
 
 func _count(node: Node) -> int:
@@ -219,3 +228,41 @@ func _test_theme_swap() -> void:
 	r.render_now()
 	t.check(r.theme != null and _find(r, "RichTextLabel", "Light") != null, "light theme can be swapped in")
 	_done(r)
+
+
+## The shopkeeper demo: Query/Mutation in Mira's lines change real game state.
+func _test_shop_demo() -> void:
+	var shop: Control = load("res://demo/shop/shop_demo.tscn").instantiate()
+	tree.root.add_child(shop)
+	var r: OpenUIRenderer = shop.get_node("%Renderer")
+	(shop.get_node("%Client") as OpenUIChatClient).cancel()
+	r.animate_appear = false
+	r.set_text(FileAccess.get_file_as_string("res://demo/replays/shop_wares.oui"), true)
+	r.render_now()
+	r.render_now()
+	t.check(_find(r, "Label", "Map of the Marsh") != null, "shop table is filled from get_shop")
+	var pick := _find(r, "OptionButton") as OptionButton
+	for i in pick.item_count:
+		if pick.get_item_text(i) == "Iron Sword":
+			pick.select(i)
+			pick.item_selected.emit(i)
+	(_find(r, "Button", "Buy") as Button).pressed.emit()
+	r.render_now()
+	t.check(shop.get("gold") == 60 and shop.get("bag") == {"Iron Sword": 1}, "Buy runs the buy tool on game state", "gold=%s bag=%s" % [shop.get("gold"), shop.get("bag")])
+	t.check(_find(r, "Label", "Sold!") != null, "mutation status shows the success callout")
+	r.set_text(FileAccess.get_file_as_string("res://demo/replays/shop_haggle.oui"), true)
+	r.render_now()
+	var slider := _find(r, "HSlider") as HSlider
+	slider.value = 15
+	r.render_now()
+	(_find(r, "Button", "Make the offer") as Button).pressed.emit()
+	r.render_now()
+	t.check(shop.get("gold") == 60 and _has_text(r, "Not for less than 20"), "a low offer is refused with the tool's error")
+	slider.value = 21
+	r.render_now()
+	t.check(_has_text(r, "I can live with that"), "slider binding feeds $offer[0] into the verdict")
+	(_find(r, "Button", "Make the offer") as Button).pressed.emit()
+	r.render_now()
+	t.check(shop.get("gold") == 39, "a fair offer buys at the offered price", "gold=%s" % shop.get("gold"))
+	tree.root.remove_child(shop)
+	shop.free()

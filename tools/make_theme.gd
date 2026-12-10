@@ -23,8 +23,20 @@ const LIGHT := {
 }
 
 
+## A warm parchment palette with serif type, used by the shopkeeper demo to
+## show that swapping one .tres restyles every component.
+const PARCHMENT := {
+	"bg": Color("#ecdcb6"), "surface": Color("#f6ebd1"), "surface2": Color("#eedcb4"), "sunk": Color("#e4cf9f"),
+	"border": Color("#b8955f"), "text": Color("#3b2a1a"), "muted": Color("#7a6146"), "accent": Color("#8c3b1f"),
+	"accent_hover": Color("#a5482a"), "accent_text": Color("#fbf3e0"), "danger": Color("#a8322d"),
+	"success": Color("#4d7a2e"), "warning": Color("#b0701a"), "info": Color("#2f6a8a"), "code": Color("#e9d9b4"),
+	"series": ["#8c3b1f", "#4d7a2e", "#b0701a", "#2f6a8a", "#6e4a8c", "#a8322d", "#5f7f73", "#c29a3b"],
+	"fonts": ["Georgia", "Palatino Linotype", "Book Antiqua", "Cambria", "Noto Serif", "DejaVu Serif", "serif"],
+}
+
+
 func _initialize() -> void:
-	for pair in [["openui_theme_dark.tres", DARK], ["openui_theme_light.tres", LIGHT]]:
+	for pair in [["openui_theme_dark.tres", DARK], ["openui_theme_light.tres", LIGHT], ["openui_theme_parchment.tres", PARCHMENT]]:
 		var theme := build(pair[1])
 		var err := ResourceSaver.save(theme, OUT + pair[0])
 		print("saved ", pair[0], " ", error_string(err))
@@ -58,6 +70,8 @@ func _font(names: PackedStringArray, weight: int) -> SystemFont:
 func build(p: Dictionary) -> Theme:
 	var t := Theme.new()
 	var sans := PackedStringArray(["Inter", "Segoe UI", "SF Pro Text", "Helvetica Neue", "Roboto", "Noto Sans", "Arial", "sans-serif"])
+	if p.has("fonts"):
+		sans = PackedStringArray(p["fonts"])
 	var regular := _font(sans, 400)
 	var bold := _font(sans, 700)
 	var mono := _font(PackedStringArray(["JetBrains Mono", "Cascadia Code", "Consolas", "Menlo", "DejaVu Sans Mono", "monospace"]), 400)
