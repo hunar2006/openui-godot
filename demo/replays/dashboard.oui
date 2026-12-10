@@ -1,0 +1,16 @@
+root = Stack([title, kpis, charts, table])
+title = CardHeader("Studio dashboard", "Last 30 days across all stores")
+kpis = Stack([k1, k2, k3], "row", "m")
+k1 = Card([TextContent("Revenue", "small"), MetricIndicatorInline("$48.2k", "vs last month", {direction: "up", value: 12.4})], "sunk")
+k2 = Card([TextContent("Players", "small"), MetricIndicatorInline("18,903", "daily active", {direction: "up", value: 6.1})], "sunk")
+k3 = Card([TextContent("Refunds", "small"), MetricIndicatorInline("1.8%", "of orders", {direction: "down", value: 0.4})], "sunk")
+charts = Stack([sales, mix], "row", "m")
+sales = Card([CardHeader("Weekly sales"), BarChart(weeks, [steam, itch], "grouped")])
+weeks = ["W1", "W2", "W3", "W4"]
+steam = Series("Steam", [8200, 9400, 11800, 12900])
+itch = Series("itch.io", [1200, 1650, 1400, 2100])
+mix = Card([CardHeader("Platform mix"), PieChart(["Windows", "Linux", "macOS", "Deck"], [61, 9, 12, 18], "donut")])
+table = Card([CardHeader("Top titles"), Table([Col("Title", names), Col("Units", units, "number"), Col("Rating", ratings, "number")])])
+names = ["Moss Hollow", "Neon Drift", "Tiny Keep", "Star Forge"]
+units = [4210, 3388, 2104, 1670]
+ratings = [4.8, 4.5, 4.6, 4.2]

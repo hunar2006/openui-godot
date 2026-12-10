@@ -1,0 +1,8 @@
+$coins = 120
+$qty = 1
+root = Card([header, Stack([price, Slider("qty", "discrete", 1, 5, 1, [1], "Quantity", {}, $qty)], "column", "s"), total, actions, note])
+header = CardHeader("Potion of Swiftness", "Reactive state demo")
+price = EntityList([{left: "Price each", right: "15 coins", rightVariant: "number"}, {left: "Your purse", right: "" + $coins + " coins", rightVariant: "number"}])
+total = TextContent("Total: **" + ($qty * 15) + " coins**" + ($qty * 15 > $coins ? " (not enough coins)" : ""), "large")
+actions = Buttons([Button("Buy", Action([@Set($coins, $coins - $qty * 15), @Reset($qty)]), "primary"), Button("Refill purse", @Reset($coins), "secondary")])
+note = TextCallout("neutral", "Try it", "Move the slider and press Buy. The text updates from **$state** with no model call.")
