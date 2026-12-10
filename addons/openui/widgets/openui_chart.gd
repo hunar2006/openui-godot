@@ -156,9 +156,24 @@ func _value_range(stacked: bool) -> Vector2:
 		if stacked:
 			hi = maxf(hi, pos)
 			lo = minf(lo, neg)
-	if hi == lo:
+	return _nice_range(lo, hi)
+
+
+## Rounds a value range out to whole ticks of a 1, 2, 2.5 or 5 step.
+static func _nice_range(lo: float, hi: float) -> Vector2:
+	if hi <= lo:
 		hi = lo + 1.0
-	return Vector2(lo, _nice(hi))
+	var step := _nice_step(hi - lo)
+	return Vector2(floorf(lo / step) * step, ceilf(hi / step) * step)
+
+
+static func _nice_step(span: float) -> float:
+	var raw := maxf(span, 1e-9) / 4.0
+	var e := pow(10.0, floor(log(raw) / log(10.0)))
+	for m in [1.0, 2.0, 2.5, 5.0, 10.0]:
+		if raw <= m * e + 1e-9:
+			return m * e
+	return 10.0 * e
 
 
 static func _nice(v: float) -> float:
@@ -182,8 +197,9 @@ func _draw_axes(plot: Rect2, lo: float, hi: float, vertical_values: bool) -> voi
 	var grid := get_theme_color("grid", "OpenUIChart")
 	var label_color := get_theme_color("label", "OpenUIChart")
 	var fs := _font_size()
-	for t in 5:
-		var f := t / 4.0
+	var ticks := clampi(roundi((hi - lo) / _nice_step(hi - lo)), 1, 10)
+	for t in ticks + 1:
+		var f := float(t) / ticks
 		var v := lo + (hi - lo) * f
 		if vertical_values:
 			var y := plot.end.y - plot.size.y * f
@@ -439,14 +455,18 @@ func _draw_scatter(rect: Rect2) -> void:
 			hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
 	if lo.x == INF:
 		return
-	lo = Vector2(minf(lo.x, 0.0), minf(lo.y, 0.0))
-	hi = Vector2(_nice(maxf(hi.x, lo.x + 1.0)), _nice(maxf(hi.y, lo.y + 1.0)))
+	var rx := _nice_range(minf(lo.x, 0.0), hi.x)
+	var ry := _nice_range(minf(lo.y, 0.0), hi.y)
+	lo = Vector2(rx.x, ry.x)
+	hi = Vector2(rx.y, ry.y)
 	var plot := _plot_rect(rect)
 	_draw_axes(plot, lo.y, hi.y, true)
 	var label_color := get_theme_color("label", "OpenUIChart")
-	for t in 5:
-		var x := plot.position.x + plot.size.x * t / 4.0
-		_text(Vector2(x - 30, plot.end.y + _font_size() + 4), _short(lerpf(lo.x, hi.x, t / 4.0)), label_color, HORIZONTAL_ALIGNMENT_CENTER, 60)
+	var ticks := clampi(roundi((hi.x - lo.x) / _nice_step(hi.x - lo.x)), 1, 10)
+	for t in ticks + 1:
+		var f := float(t) / ticks
+		var x := plot.position.x + plot.size.x * f
+		_text(Vector2(x - 30, plot.end.y + _font_size() + 4), _short(lerpf(lo.x, hi.x, f)), label_color, HORIZONTAL_ALIGNMENT_CENTER, 60)
 	for di in datasets.size():
 		for p in datasets[di].get("points", []):
 			var pos := Vector2(

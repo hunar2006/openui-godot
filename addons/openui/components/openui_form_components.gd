@@ -200,7 +200,7 @@ class DatePickerBuilder extends OpenUIComponentBuilder:
 			le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			row.add_child(le)
 			var pick := Button.new()
-			pick.text = "📅"
+			pick.text = OpenUIIcons.glyph("calendar")
 			pick.tooltip_text = "Pick a date"
 			pick.theme_type_variation = &"OpenUIButtonSecondary"
 			row.add_child(pick)

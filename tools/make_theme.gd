@@ -61,6 +61,13 @@ func build(p: Dictionary) -> Theme:
 	var regular := _font(sans, 400)
 	var bold := _font(sans, 700)
 	var mono := _font(PackedStringArray(["JetBrains Mono", "Cascadia Code", "Consolas", "Menlo", "DejaVu Sans Mono", "monospace"]), 400)
+	# Lucide icon glyphs render inside any text through the font fallbacks.
+	var icons: FontFile = load("res://addons/openui/icons/lucide/lucide.woff2")
+	for f in [regular, bold, mono]:
+		f.fallbacks = [icons]
+	var icon_font := FontVariation.new()
+	icon_font.base_font = icons
+	icon_font.fallbacks = [regular]
 	t.default_font = regular
 	t.default_font_size = 15
 
@@ -92,6 +99,9 @@ func build(p: Dictionary) -> Theme:
 		t.set_color("caret_color", type, p.accent)
 		t.set_color("selection_color", type, Color(p.accent, 0.35))
 	t.set_font("font", "CodeEdit", mono)
+	for type in ["LineEdit", "TextEdit"]:
+		t.set_color("font_readonly_color", type, p.text)
+		t.set_color("font_uneditable_color", type, p.text)
 	t.set_color("font_readonly_color", "CodeEdit", p.text)
 	t.set_color("font_color", "CheckBox", p.text)
 	t.set_color("font_hover_color", "CheckBox", p.text)
@@ -116,9 +126,15 @@ func build(p: Dictionary) -> Theme:
 	t.set_color("font_color", "PopupMenu", p.text)
 	t.set_color("font_hover_color", "PopupMenu", p.text)
 	t.set_stylebox("hover", "PopupMenu", _box(Color(p.accent, 0.25), 6, Color.TRANSPARENT, 6))
-	t.set_stylebox("slider", "HSlider", _box(p.border, 3, Color.TRANSPARENT, 0))
-	t.set_stylebox("grabber_area", "HSlider", _box(p.accent, 3, Color.TRANSPARENT, 0))
-	t.set_stylebox("grabber_area_highlight", "HSlider", _box(p.accent_hover, 3, Color.TRANSPARENT, 0))
+	for pair in [["slider", p.border], ["grabber_area", p.accent], ["grabber_area_highlight", p.accent_hover]]:
+		var track := _box(pair[1], 3, Color.TRANSPARENT, 0)
+		track.content_margin_top = 2
+		track.content_margin_bottom = 2
+		t.set_stylebox(pair[0], "HSlider", track)
+	var knob := "<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18'><circle cx='9' cy='9' r='7' fill='%s' stroke='%s' stroke-width='2'/></svg>"
+	t.set_icon("grabber", "HSlider", _svg(knob % [_hex(p.surface), _hex(p.accent)]))
+	t.set_icon("grabber_highlight", "HSlider", _svg(knob % [_hex(p.surface), _hex(p.accent_hover)]))
+	_toggle_icons(t, p)
 	var sep := StyleBoxLine.new()
 	sep.color = p.border
 	sep.thickness = 1
@@ -144,7 +160,7 @@ func build(p: Dictionary) -> Theme:
 		var callout := _box(Color(c, 0.12), 10, Color(c, 0.5), 14)
 		callout.border_width_left = 4
 		_panel(t, "OpenUICallout" + v[0], callout)
-		_panel(t, "OpenUITag" + v[0], _box(Color(c, 0.16), 99, Color(c, 0.45), 8))
+		_panel(t, "OpenUITag" + v[0], _box(Color(c, 0.16), 12, Color(c, 0.45), 8))
 		t.set_type_variation("OpenUITagText" + v[0], "Label")
 		t.set_color("font_color", "OpenUITagText" + v[0], c.lerp(p.text, 0.35))
 		t.set_font_size("font_size", "OpenUITagText" + v[0], 13)
@@ -160,7 +176,7 @@ func build(p: Dictionary) -> Theme:
 	_label(t, "OpenUIPositive", p.success, 14, bold)
 	_label(t, "OpenUINegative", p.danger, 14, bold)
 	_label(t, "OpenUIError", p.danger, 13, regular)
-	_label(t, "OpenUIIcon", p.accent, 18, regular)
+	_label(t, "OpenUIIcon", p.accent, 18, icon_font)
 	_rich(t, "OpenUIText", 15, regular, bold)
 	_rich(t, "OpenUITextSmall", 13, regular, bold)
 	_rich(t, "OpenUITextLarge", 19, regular, bold)
@@ -172,9 +188,9 @@ func build(p: Dictionary) -> Theme:
 	_button(t, "OpenUIButtonSecondary", p.surface2, p.surface2.lightened(0.07), p.text, p.border)
 	_button(t, "OpenUIButtonTertiary", Color.TRANSPARENT, Color(p.accent, 0.12), p.accent, Color.TRANSPARENT)
 	_button(t, "OpenUIButtonDestructive", p.danger, p.danger.lightened(0.1), Color.WHITE, Color.TRANSPARENT)
-	_button(t, "OpenUIChip", p.surface2, p.surface2.lightened(0.07), p.text, p.border, 99)
-	t.set_stylebox("pressed", "OpenUIChip", _box(Color(p.accent, 0.25), 99, p.accent, 14))
-	t.set_stylebox("hover_pressed", "OpenUIChip", _box(Color(p.accent, 0.3), 99, p.accent, 14))
+	_button(t, "OpenUIChip", p.surface2, p.surface2.lightened(0.07), p.text, p.border, 18)
+	t.set_stylebox("pressed", "OpenUIChip", _box(Color(p.accent, 0.25), 18, p.accent, 14))
+	t.set_stylebox("hover_pressed", "OpenUIChip", _box(Color(p.accent, 0.3), 18, p.accent, 14))
 	_button(t, "OpenUIOptionCard", p.surface, p.surface2, p.text, p.border, 12)
 	t.set_stylebox("pressed", "OpenUIOptionCard", _box(Color(p.accent, 0.14), 12, p.accent, 14, 2))
 	t.set_stylebox("hover_pressed", "OpenUIOptionCard", _box(Color(p.accent, 0.18), 12, p.accent, 14, 2))
@@ -202,6 +218,43 @@ func build(p: Dictionary) -> Theme:
 	t.set_color("label", "OpenUIChart", p.muted)
 	t.set_font_size("font_size", "OpenUIChart", 12)
 	return t
+
+
+## Checkbox, radio and switch icons drawn from SVG in the palette's colors.
+func _toggle_icons(t: Theme, p: Dictionary) -> void:
+	var box_off := "<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18'><rect x='1' y='1' width='16' height='16' rx='4' fill='%s' stroke='%s' stroke-width='1.5'/></svg>"
+	var box_on := "<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18'><rect x='1' y='1' width='16' height='16' rx='4' fill='%s'/><path d='M5 9.5l2.8 2.8L13.2 6' fill='none' stroke='%s' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/></svg>"
+	var radio_off := "<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18'><circle cx='9' cy='9' r='7.5' fill='%s' stroke='%s' stroke-width='1.5'/></svg>"
+	var radio_on := "<svg xmlns='http://www.w3.org/2000/svg' width='18' height='18'><circle cx='9' cy='9' r='7.5' fill='%s' stroke='%s' stroke-width='1.5'/><circle cx='9' cy='9' r='3.5' fill='%s'/></svg>"
+	var switch_off := "<svg xmlns='http://www.w3.org/2000/svg' width='36' height='20'><rect x='1' y='1' width='34' height='18' rx='9' fill='%s' stroke='%s' stroke-width='1.5'/><circle cx='10' cy='10' r='6' fill='%s'/></svg>"
+	var switch_on := "<svg xmlns='http://www.w3.org/2000/svg' width='36' height='20'><rect x='1' y='1' width='34' height='18' rx='9' fill='%s'/><circle cx='26' cy='10' r='6' fill='%s'/></svg>"
+	var edge: Color = p.muted.lerp(p.border, 0.4)
+	for dim in [false, true]:
+		var suffix := "_disabled" if dim else ""
+		var a := 0.45 if dim else 1.0
+		t.set_icon("unchecked" + suffix, "CheckBox", _svg(box_off % [_hex(p.sunk), _hex(Color(edge, a))]))
+		t.set_icon("checked" + suffix, "CheckBox", _svg(box_on % [_hex(Color(p.accent, a)), _hex(p.accent_text)]))
+		t.set_icon("radio_unchecked" + suffix, "CheckBox", _svg(radio_off % [_hex(p.sunk), _hex(Color(edge, a))]))
+		t.set_icon("radio_checked" + suffix, "CheckBox", _svg(radio_on % [_hex(p.sunk), _hex(Color(p.accent, a)), _hex(Color(p.accent, a))]))
+		for mirror in ["", "_mirrored"]:
+			t.set_icon("unchecked" + mirror + suffix, "CheckButton", _svg(switch_off % [_hex(p.surface2), _hex(Color(edge, a)), _hex(Color(p.muted, a))]))
+			t.set_icon("checked" + mirror + suffix, "CheckButton", _svg(switch_on % [_hex(Color(p.accent, a)), _hex(p.accent_text)]))
+
+
+var _textures := {}
+
+
+func _svg(svg: String) -> ImageTexture:
+	if _textures.has(svg):
+		return _textures[svg]
+	var img := Image.new()
+	img.load_svg_from_string(svg, 1.0)
+	_textures[svg] = ImageTexture.create_from_image(img)
+	return _textures[svg]
+
+
+func _hex(c: Color) -> String:
+	return "#" + c.to_html(c.a < 1.0)
 
 
 func _panel(t: Theme, name: String, box: StyleBox) -> void:

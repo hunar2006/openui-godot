@@ -117,6 +117,13 @@ func send(message: String, replay_text: String = "") -> void:
 	_start_request(messages)
 
 
+## Sends the user turn for a [signal OpenUIRenderer.assistant_message] action
+## (a button with @ToAssistant). The form values and context travel with the
+## message in the OpenUI message protocol, as react-ui's chat does.
+func send_action(message: String, context: Variant = null, form_state: Variant = null, replay_text: String = "") -> void:
+	send(OpenUIMessage.action_user_message(message, form_state, context), replay_text)
+
+
 ## Streams [param text] as if a model wrote it.
 func replay(text: String) -> void:
 	cancel()

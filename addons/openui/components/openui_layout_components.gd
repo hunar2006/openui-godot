@@ -103,7 +103,6 @@ class TabsBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, _ctx: OpenUIRenderContext) -> Control:
 		var tabs := TabContainer.new()
 		tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tabs.use_hidden_tabs_for_min_size = true
 		return tabs
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
@@ -205,16 +204,12 @@ class StepsItemBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", ctx.gap("m"))
-		var badge := PanelContainer.new()
-		badge.name = "Badge"
-		badge.theme_type_variation = &"OpenUITagInfo"
-		badge.custom_minimum_size = Vector2(28, 28)
+		var badge := OpenUIContentComponents.make_badge(28)
 		badge.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		var number := Label.new()
+		OpenUIContentComponents.set_badge_tone(badge, "Info")
+		var number := badge.get_node("Glyph") as Label
 		number.name = "Number"
-		number.theme_type_variation = &"OpenUITagTextInfo"
-		number.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		badge.add_child(number)
+		number.remove_theme_font_override(&"font")
 		row.add_child(badge)
 		var col := VBoxContainer.new()
 		col.name = "Text"
@@ -299,7 +294,7 @@ class ModalBuilder extends OpenUIComponentBuilder:
 		header.add_child(title)
 		var close := Button.new()
 		close.name = "Close"
-		close.text = "✕"
+		close.text = OpenUIIcons.glyph("x", "✕")
 		close.flat = true
 		header.add_child(close)
 		box.add_child(header)

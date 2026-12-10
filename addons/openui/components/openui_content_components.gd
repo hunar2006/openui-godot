@@ -43,6 +43,39 @@ static func make_label(variation: StringName = &"", wrap := true) -> Label:
 	return l
 
 
+## A round badge drawn in a tone's color, with a centered "Glyph" label.
+## Used by Steps and IconText. Set the tone with set_badge_tone().
+static func make_badge(diameter: float) -> Control:
+	var badge := Control.new()
+	badge.name = "Badge"
+	badge.custom_minimum_size = Vector2(diameter, diameter)
+	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	badge.draw.connect(func() -> void:
+		var tone_name: String = OpenUIComponentBuilder.meta(badge, &"openui_tone") if badge.has_meta(&"openui_tone") else "Info"
+		var c := badge.get_theme_color(StringName(TONE_COLORS.get(tone_name, "info")), &"OpenUI")
+		var r := minf(badge.size.x, badge.size.y) / 2.0 - 1.0
+		badge.draw_circle(badge.size / 2.0, r, Color(c, 0.16))
+		badge.draw_arc(badge.size / 2.0, r, 0.0, TAU, 64, Color(c, 0.5), 1.0, true))
+	var glyph := Label.new()
+	glyph.name = "Glyph"
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	OpenUIIcons.use_icon_font(glyph)
+	badge.add_child(glyph)
+	return badge
+
+
+static func set_badge_tone(badge: Control, tone_name: String) -> void:
+	badge.set_meta(&"openui_tone", tone_name)
+	(badge.get_child(0) as Label).theme_type_variation = StringName("OpenUITagText" + tone_name)
+	badge.queue_redraw()
+
+
+const TONE_COLORS := {"Info": "info", "Success": "success", "Warning": "warning", "Danger": "danger", "Error": "danger", "Neutral": "muted"}
+
+
 static func tone(variant: String, fallback := "Neutral") -> String:
 	return TONES.get(variant, fallback)
 
@@ -125,6 +158,7 @@ class CalloutBuilder extends OpenUIComponentBuilder:
 		panel.add_child(row)
 		var icon := OpenUIContentComponents.make_label(&"OpenUIIcon", false)
 		icon.name = "Icon"
+		OpenUIIcons.use_icon_font(icon)
 		icon.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
 		row.add_child(icon)
 		var col := VBoxContainer.new()
@@ -144,7 +178,7 @@ class CalloutBuilder extends OpenUIComponentBuilder:
 		var t := OpenUIContentComponents.tone(variant, "Info")
 		node.theme_type_variation = StringName("OpenUICallout" + t)
 		var icon := node.get_node("Row/Icon") as Label
-		icon.text = {"Info": "ℹ", "Warning": "⚠", "Error": "⚠", "Danger": "⚠", "Success": "✓", "Neutral": "•"}.get(t, "ℹ")
+		icon.text = OpenUIIcons.glyph({"Info": "info", "Warning": "triangle-alert", "Error": "circle-x", "Danger": "octagon-alert", "Success": "circle-check", "Neutral": "message-circle"}.get(t, "info"))
 		icon.theme_type_variation = StringName("OpenUITagText" + t)
 		var title := node.get_node("Row/Col/Title") as Label
 		title.text = str_prop(props, "title")
@@ -300,6 +334,7 @@ class TagBuilder extends OpenUIComponentBuilder:
 		panel.add_child(row)
 		var icon := OpenUIContentComponents.make_label(&"", false)
 		icon.name = "Icon"
+		OpenUIIcons.use_icon_font(icon)
 		row.add_child(icon)
 		var text := OpenUIContentComponents.make_label(&"", false)
 		text.name = "Text"

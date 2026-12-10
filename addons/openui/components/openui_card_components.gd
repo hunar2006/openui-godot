@@ -59,29 +59,19 @@ class IconTextBuilder extends OpenUIComponentBuilder:
 	func create(props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var box: BoxContainer = VBoxContainer.new() if str_prop(props, "layout") == "vertical" else HBoxContainer.new()
 		box.add_theme_constant_override("separation", ctx.gap("s"))
-		var badge := PanelContainer.new()
-		badge.name = "Badge"
-		badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		var glyph := OpenUIContentComponents.make_label(&"", false)
-		glyph.name = "Glyph"
-		glyph.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		glyph.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		badge.add_child(glyph)
-		box.add_child(badge)
+		box.add_child(OpenUIContentComponents.make_badge(36))
 		box.add_child(OpenUICardComponents._title_block())
 		return box
 
 	func update(node: Control, props: Dictionary, _ctx: OpenUIRenderContext) -> void:
 		var variant := str_prop(props, "iconVariant", "neutral")
 		var t: String = {"inverted": "Info", "filled": "Info", "soft": "Neutral"}.get(variant, OpenUIContentComponents.tone(variant))
-		var badge := node.get_node("Badge") as PanelContainer
-		badge.theme_type_variation = StringName("OpenUITag" + t)
+		var badge := node.get_node("Badge") as Control
+		OpenUIContentComponents.set_badge_tone(badge, t)
 		var size: int = OpenUICardComponents.ICON_SIZES.get(str_prop(props, "iconSize", "m"), 36)
 		badge.custom_minimum_size = Vector2(size, size)
 		var glyph := badge.get_node("Glyph") as Label
 		glyph.text = OpenUIIcons.glyph(props.get("icon"))
-		glyph.theme_type_variation = StringName("OpenUITagText" + t)
 		glyph.add_theme_font_size_override("font_size", int(size * 0.5))
 		OpenUICardComponents._set_title_block(node.get_node("TitleBlock"), props)
 
@@ -163,9 +153,9 @@ class MetricBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var box := VBoxContainer.new()
 		box.add_theme_constant_override("separation", 2)
-		var row := HBoxContainer.new()
+		var row := HFlowContainer.new()
 		row.name = "Row"
-		row.add_theme_constant_override("separation", ctx.gap("s"))
+		row.add_theme_constant_override("h_separation", ctx.gap("s"))
 		box.add_child(row)
 		var value := OpenUIContentComponents.make_label(&"OpenUIMetric", false)
 		value.name = "Value"
@@ -189,6 +179,7 @@ class MetricBuilder extends OpenUIComponentBuilder:
 			box.add_child(sub)
 		else:
 			sub.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			sub.autowrap_mode = TextServer.AUTOWRAP_OFF
 			row.add_child(sub)
 		return box
 
@@ -331,9 +322,9 @@ static func _title_of(el: Variant) -> String:
 class SnippetCardItemBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var panel := OpenUICardComponents._item_panel()
-		var row := HBoxContainer.new()
+		var row := HFlowContainer.new()
 		row.name = "Row"
-		row.add_theme_constant_override("separation", ctx.gap("s"))
+		row.add_theme_constant_override("h_separation", ctx.gap("s"))
 		panel.add_child(row)
 		OpenUICardComponents._slot(row, "Left", true)
 		OpenUICardComponents._slot(row, "Right").alignment = BoxContainer.ALIGNMENT_CENTER

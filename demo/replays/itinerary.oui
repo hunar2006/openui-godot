@@ -1,0 +1,8 @@
+root = Stack([header, summary, days, next])
+header = CardHeader("Your {{destination}} itinerary", "Built from the form you just sent")
+summary = TagBlock(["{{pace}} pace", "about ${{budget}} a day", "{{interests}}"])
+days = Accordion([d1, d2, d3])
+d1 = AccordionItem("d1", "Day 1: Arrive and settle in", [Steps([StepsItem("Check in", "Drop bags and grab a coffee nearby."), StepsItem("Old town walk", "Two hours on foot, no plan needed."), StepsItem("Dinner", "A local place a short walk from the hotel.")])])
+d2 = AccordionItem("d2", "Day 2: The big sights", [Steps([StepsItem("Morning museum", "Go at opening time to skip the queue."), StepsItem("Market lunch", "Try three small plates instead of one big one."), StepsItem("Sunset viewpoint", "Bring a jacket, it gets windy.")])])
+d3 = AccordionItem("d3", "Day 3: Slow day", [TextContent("Sleep in, revisit your favourite spot, and leave room for surprises.")])
+next = Card([TextContent("Want changes? Pick one."), Buttons([Button("Make it cheaper", @ToAssistant("Make the itinerary cheaper")), Button("Add a day trip", @ToAssistant("Add a day trip"), "secondary")], "row")], "sunk")

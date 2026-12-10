@@ -1,73 +1,104 @@
 class_name OpenUIIcons
 extends RefCounted
-## Maps lucide icon names (what the model writes in Icon("...")) to Unicode
-## glyphs that render with any font, so icons work with no icon font bundled.
-## Add your own with OpenUIIcons.glyphs["my-icon"] = "★".
+## Icons for Icon("name") and every component with an icon slot. The model
+## writes Lucide names, so the addon bundles the Lucide icon font (ISC
+## license, icons/lucide/) and maps names to its glyphs. The default themes
+## list the font as a fallback, so a glyph renders inside any Label or Button.
+##
+## Add your own names with OpenUIIcons.aliases["coin"] = "coins", or any
+## character with OpenUIIcons.custom["mana"] = "✦".
 
-static var glyphs: Dictionary = {
-	"check": "✓", "circle-check": "✓", "check-circle": "✓", "badge-check": "✓", "square-check": "☑",
-	"x": "✕", "circle-x": "✕", "x-circle": "✕", "close": "✕",
-	"plus": "+", "circle-plus": "+", "minus": "−", "circle-minus": "−",
-	"info": "ℹ", "circle-info": "ℹ", "help-circle": "?", "circle-help": "?", "circle-question-mark": "?",
-	"alert-triangle": "⚠", "triangle-alert": "⚠", "alert-circle": "!", "circle-alert": "!", "octagon-alert": "!",
-	"star": "★", "heart": "♥", "thumbs-up": "👍", "thumbs-down": "👎", "smile": "☺",
-	"arrow-right": "→", "arrow-left": "←", "arrow-up": "↑", "arrow-down": "↓",
-	"arrow-up-right": "↗", "arrow-down-right": "↘", "external-link": "↗", "link": "🔗",
-	"chevron-right": "›", "chevron-left": "‹", "chevron-up": "˄", "chevron-down": "˅",
-	"trending-up": "↗", "trending-down": "↘", "activity": "∿", "bar-chart": "▥", "chart-bar": "▥",
-	"chart-line": "📈", "chart-pie": "◔", "pie-chart": "◔", "line-chart": "📈",
-	"home": "⌂", "house": "⌂", "search": "⌕", "settings": "⚙", "cog": "⚙", "menu": "☰", "filter": "⏷",
-	"mail": "✉", "inbox": "✉", "send": "➤", "phone": "☎", "message-circle": "💬", "message-square": "💬",
-	"user": "👤", "users": "👥", "user-plus": "👤", "user-round": "👤",
-	"calendar": "📅", "calendar-days": "📅", "clock": "🕒", "timer": "⏱", "hourglass": "⌛", "alarm-clock": "⏰",
-	"map-pin": "📍", "map": "🗺", "globe": "🌐", "compass": "🧭", "navigation": "➤", "plane": "✈", "car": "🚗",
-	"train": "🚆", "bus": "🚌", "ship": "🚢", "bike": "🚲", "rocket": "🚀",
-	"sun": "☀", "moon": "☾", "cloud": "☁", "cloud-rain": "☂", "umbrella": "☂", "snowflake": "❄", "zap": "⚡",
-	"flame": "🔥", "droplet": "💧", "wind": "≋", "thermometer": "🌡", "leaf": "🍃", "tree": "🌳", "flower": "✿",
-	"dollar-sign": "$", "euro": "€", "pound-sterling": "£", "credit-card": "💳", "wallet": "👛",
-	"shopping-cart": "🛒", "shopping-bag": "🛍", "tag": "🏷", "gift": "🎁", "package": "📦", "store": "🏪", "coins": "🪙",
-	"file": "📄", "file-text": "📄", "folder": "📁", "book": "📖", "book-open": "📖", "bookmark": "🔖", "clipboard": "📋",
-	"pencil": "✎", "edit": "✎", "pen": "✎", "trash": "🗑", "trash-2": "🗑", "copy": "⧉", "download": "⤓", "upload": "⤒",
-	"save": "💾", "printer": "🖶", "share": "⇪", "share-2": "⇪", "refresh-cw": "⟳", "rotate-cw": "⟳", "repeat": "⟲",
-	"lock": "🔒", "unlock": "🔓", "key": "🔑", "shield": "🛡", "shield-check": "🛡", "eye": "👁", "eye-off": "⊘",
-	"bell": "🔔", "flag": "⚑", "award": "🏅", "trophy": "🏆", "crown": "♛", "target": "◎", "sparkles": "✨",
-	"music": "♪", "play": "▶", "pause": "⏸", "square": "■", "circle": "●", "image": "🖼", "camera": "📷", "video": "🎥",
-	"mic": "🎤", "volume-2": "🔊", "headphones": "🎧", "gamepad": "🎮", "gamepad-2": "🎮", "dice": "🎲",
-	"code": "</>", "terminal": ">_", "cpu": "▣", "database": "🛢", "server": "▤", "wifi": "📶", "battery": "🔋",
-	"laptop": "💻", "monitor": "🖥", "smartphone": "📱", "bug": "🐞", "git-branch": "⑂", "layers": "◫",
-	"briefcase": "💼", "building": "🏢", "graduation-cap": "🎓", "lightbulb": "💡", "puzzle": "🧩", "wrench": "🔧",
-	"hammer": "🔨", "sword": "⚔", "swords": "⚔", "axe": "🪓", "shield-half": "🛡", "gem": "💎", "scroll": "📜",
-	"potion": "⚗", "flask-conical": "⚗", "beaker": "⚗", "skull": "☠", "ghost": "👻", "coffee": "☕", "utensils": "🍴",
-	"pizza": "🍕", "apple": "🍎", "beer": "🍺", "wine": "🍷", "heart-pulse": "♥", "stethoscope": "⚕", "pill": "💊",
-	"dumbbell": "🏋", "ticket": "🎟", "percent": "%", "hash": "#", "at-sign": "@", "list": "☰", "grid": "▦",
-	"layout-grid": "▦", "more-horizontal": "⋯", "ellipsis": "⋯", "more-vertical": "⋮", "log-out": "⇥", "log-in": "⇤",
+const FONT_PATH := "res://addons/openui/icons/lucide/lucide.woff2"
+const CODEPOINTS_PATH := "res://addons/openui/icons/lucide/lucide_codepoints.json"
+
+## Extra names that point at a Lucide icon (older Lucide names, common words).
+static var aliases: Dictionary = {
+	"home": "house", "edit": "pencil", "close": "x", "trash": "trash-2", "dollar": "dollar-sign",
+	"check-circle": "circle-check", "x-circle": "circle-x", "alert-triangle": "triangle-alert",
+	"alert-circle": "circle-alert", "help-circle": "circle-help", "question": "circle-help",
+	"info-circle": "info", "circle-info": "info", "bar-chart": "chart-bar", "bar-chart-2": "chart-column",
+	"line-chart": "chart-line", "pie-chart": "chart-pie", "more-horizontal": "ellipsis",
+	"more-vertical": "ellipsis-vertical", "grid": "grid-3x3", "user-circle": "circle-user",
+	"play-circle": "circle-play", "plus-circle": "circle-plus", "minus-circle": "circle-minus",
+	"unlock": "lock-open", "money": "banknote", "cart": "shopping-cart", "potion": "flask-conical",
+	"dice": "dices", "tree": "tree-pine", "tram": "tram-front", "wand": "wand-sparkles", "magic": "wand-sparkles",
+	"warning": "triangle-alert", "error": "circle-x", "success": "circle-check",
 }
 
-## Fallback glyphs by topical category, used when the name is unknown.
-static var category_glyphs: Dictionary = {
-	"status": "●", "arrows": "→", "navigation": "→", "commerce": "🛒", "finance": "$", "weather": "☁",
-	"communication": "✉", "people": "👤", "time": "🕒", "media": "▶", "files": "📄", "travel": "✈",
-	"food": "🍴", "health": "♥", "development": "</>", "gaming": "🎮", "security": "🔒", "charts": "▥",
+## Names mapped straight to a character, for icons Lucide does not have.
+static var custom: Dictionary = {}
+
+## Icon used for a category when the name is unknown.
+static var category_icons: Dictionary = {
+	"status": "circle", "arrows": "arrow-right", "navigation": "compass", "commerce": "shopping-cart",
+	"finance": "dollar-sign", "weather": "cloud", "communication": "mail", "people": "user",
+	"time": "clock", "media": "play", "files": "file", "travel": "plane", "food": "utensils",
+	"health": "heart-pulse", "development": "code", "gaming": "gamepad-2", "security": "lock",
+	"charts": "chart-bar", "general": "circle",
 }
 
+static var _codepoints: Dictionary
+static var _font: FontFile
 
-## Glyph for an Icon element, an icon name, or null.
-static func glyph(icon: Variant, fallback: String = "•") -> String:
+
+## The bundled Lucide font.
+static func font() -> FontFile:
+	if _font == null:
+		_font = load(FONT_PATH)
+		if _font.fallbacks.is_empty():
+			_font.fallbacks = [SystemFont.new()]
+	return _font
+
+
+## Makes [param label] draw with the icon font first, so a Lucide glyph never
+## picks up a private-use character from the system font.
+static func use_icon_font(label: Control) -> void:
+	label.add_theme_font_override(&"font", font())
+
+
+## True when [param icon_name] resolves to a Lucide glyph.
+static func has_icon(icon_name: String) -> bool:
+	return _codepoint(_normalize(icon_name)) > 0
+
+
+## Glyph for an Icon element or an icon name, or [param fallback].
+static func glyph(icon: Variant, fallback: String = "") -> String:
 	var icon_name := ""
 	var category := ""
 	if OpenUIValues.is_element(icon):
-		icon_name = str(icon["props"].get("name", "")) if icon["props"].get("name") != null else ""
-		category = str(icon["props"].get("category", "")) if icon["props"].get("category") != null else ""
+		var props: Dictionary = icon["props"]
+		icon_name = str(props["name"]) if props.get("name") != null else ""
+		category = str(props["category"]) if props.get("category") != null else ""
 	elif icon is String:
 		icon_name = icon
-	icon_name = icon_name.strip_edges().to_lower().replace("_", "-").replace(" ", "-")
-	if icon_name.begins_with("lucide-"):
-		icon_name = icon_name.substr(7)
-	if glyphs.has(icon_name):
-		return glyphs[icon_name]
-	for suffix in ["-2", "-3", "-circle", "-square", "-round"]:
-		if icon_name.ends_with(suffix) and glyphs.has(icon_name.trim_suffix(suffix)):
-			return glyphs[icon_name.trim_suffix(suffix)]
-	if category_glyphs.has(category.to_lower()):
-		return category_glyphs[category.to_lower()]
-	return fallback if icon_name == "" else fallback
+	icon_name = _normalize(icon_name)
+	if custom.has(icon_name):
+		return custom[icon_name]
+	var cp := _codepoint(icon_name)
+	if cp == 0 and category_icons.has(category.to_lower()):
+		cp = _codepoint(category_icons[category.to_lower()])
+	if cp == 0:
+		return fallback if fallback != "" else ("•" if icon_name != "" else "")
+	return String.chr(cp)
+
+
+static func _normalize(icon_name: String) -> String:
+	icon_name = icon_name.strip_edges().to_snake_case().replace("_", "-").replace(" ", "-")
+	return icon_name.trim_prefix("lucide-").trim_suffix("-icon")
+
+
+static func _codepoint(icon_name: String) -> int:
+	if icon_name == "":
+		return 0
+	if _codepoints.is_empty():
+		var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(CODEPOINTS_PATH))
+		_codepoints = data if data is Dictionary else {"": 0}
+	if aliases.has(icon_name):
+		icon_name = aliases[icon_name]
+	if _codepoints.has(icon_name):
+		return int(_codepoints[icon_name])
+	for suffix in ["-2", "-3", "-circle", "-square", "-round", "s"]:
+		var base := icon_name.trim_suffix(suffix)
+		if base != icon_name and _codepoints.has(base):
+			return int(_codepoints[base])
+	return 0

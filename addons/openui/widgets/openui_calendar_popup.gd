@@ -33,14 +33,14 @@ func _init() -> void:
 	add_child(box)
 	var head := HBoxContainer.new()
 	var prev := Button.new()
-	prev.text = "‹"
+	prev.text = OpenUIIcons.glyph("chevron-left", "‹")
 	prev.flat = true
 	prev.pressed.connect(func() -> void: _shift(-1))
 	_title = Label.new()
 	_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var next := Button.new()
-	next.text = "›"
+	next.text = OpenUIIcons.glyph("chevron-right", "›")
 	next.flat = true
 	next.pressed.connect(func() -> void: _shift(1))
 	head.add_child(prev)

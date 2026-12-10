@@ -1,0 +1,4 @@
+root = Card([header, intro, Callout("info", "Offline replay", "No API key needed. Answers stream in character by character, exactly like a model would send them."), picks])
+header = CardHeader("Native Godot UI, written by a model", "Every widget below is a real Control node")
+intro = TextContent("Ask for something, or try one of these. Turn on **Show OpenUI Lang** to watch the source stream next to the UI.")
+picks = Buttons([Button("Sales dashboard", @ToAssistant("Show me a sales dashboard"), "secondary"), Button("Plan a trip", @ToAssistant("Help me plan a trip"), "secondary"), Button("Pricing plans", @ToAssistant("Compare the pricing plans"), "secondary"), Button("Weekend ideas", @ToAssistant("Ideas for a weekend in Lisbon"), "secondary"), Button("Reactive state", @ToAssistant("Show the potion shop counter"), "secondary")], "row")

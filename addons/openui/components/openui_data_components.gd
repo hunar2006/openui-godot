@@ -36,14 +36,14 @@ class TableBuilder extends OpenUIComponentBuilder:
 		pager.visible = false
 		var prev := Button.new()
 		prev.name = "Prev"
-		prev.text = "‹"
+		prev.text = OpenUIIcons.glyph("chevron-left", "‹")
 		prev.theme_type_variation = &"OpenUIButtonSecondary"
 		var label := Label.new()
 		label.name = "Page"
 		label.theme_type_variation = &"OpenUIMuted"
 		var next := Button.new()
 		next.name = "Next"
-		next.text = "›"
+		next.text = OpenUIIcons.glyph("chevron-right", "›")
 		next.theme_type_variation = &"OpenUIButtonSecondary"
 		pager.add_child(prev)
 		pager.add_child(label)
