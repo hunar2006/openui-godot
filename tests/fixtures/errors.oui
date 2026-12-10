@@ -1,0 +1,7 @@
+root = Stack([good, unknown, missing, extra, wrongType, @Mystery(1), Query("x")])
+good = TextContent("Still renders")
+unknown = FancyWidget("nope")
+missing = Card()
+extra = Separator("horizontal", true, 3)
+wrongType = Button(42)
+orphan = TextContent("Never referenced")

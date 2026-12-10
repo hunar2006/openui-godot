@@ -1,0 +1,6 @@
+root = Stack([acc, steps, carousel, tags, modal])
+acc = Accordion([AccordionItem("q1", "What is OpenUI?", [TextContent("A language for generative UI.")]), AccordionItem("q2", "Does it stream?", [TextContent("Yes, line by line.")])])
+steps = Steps([StepsItem("Install", "Copy addons/openui"), StepsItem("Render", "Call set_text()")])
+carousel = Carousel([[TextContent("Slide one")], [TextContent("Slide two")]], "card")
+tags = TagBlock(["godot", "openui", "streaming"])
+modal = Modal("Details", $showModal, [TextContent("Modal body")], "md")

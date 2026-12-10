@@ -1,0 +1,6 @@
+root = Card([header, body, actions])
+header = CardHeader("Weekly report", "Generated just now")
+body = TextContent("Revenue grew **12%** week over week.", "default")
+actions = Buttons([more, docs], "row")
+more = Button("Tell me more", @ToAssistant("Explain the revenue growth"), "primary")
+docs = Button("Open docs", @OpenUrl("https://www.openui.com/docs"), "secondary")

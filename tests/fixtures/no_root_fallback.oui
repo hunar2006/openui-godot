@@ -1,0 +1,3 @@
+page = Stack([title, body])
+title = TextContent("No root statement", "large-heavy")
+body = TextContent("The parser falls back to the first Stack call.")

@@ -1,0 +1,7 @@
+root = Stack([intro, grid, footer], "column", "l")
+grid = Stack([a, b, c], "row", "m", "start", "start", true)
+a = Card([TextContent("Alpha")], "card")
+b = Card([TextContent("Beta")], "sunk")
+c = Card([TextContent("Gamma"), Separator()], "clear")
+intro = TextContent("Statements can reference names defined later.", "large")
+footer = TextCallout("neutral", "Hoisting", "The parser resolves every reference after the full input is parsed.")

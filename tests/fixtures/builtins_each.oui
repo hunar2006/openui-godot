@@ -1,0 +1,6 @@
+root = Stack([title, stats, list, rounded])
+rows = [{name: "Kiwi", qty: 12, price: 1.5}, {name: "Apple", qty: 4, price: 0.75}, {name: "Mango", qty: 9, price: 2.25}]
+title = TextContent("Fruit stand: " + @Count(rows) + " items", "large-heavy")
+stats = TextContent("Total units " + @Sum(rows.qty) + ", average price " + @Round(@Avg(rows.price), 2))
+list = Stack(@Each(@Sort(rows, "qty", "desc"), "r", TextContent(r.name + " x" + r.qty)))
+rounded = TextContent("Cheap: " + @Count(@Filter(rows, "price", "<", 2)) + ", max " + @Max(rows.qty) + ", first " + @First(rows).name + ", floor " + @Floor(-2.5) + ", mod " + (17 % 5) + ", neg " + -rows[0].qty)

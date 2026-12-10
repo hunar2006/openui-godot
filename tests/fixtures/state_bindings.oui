@@ -1,0 +1,11 @@
+$name = "Ada"
+$count = 3
+$plan = "pro"
+root = Stack([greeting, nameField, planField, summary, buttons])
+greeting = TextContent("Hello, " + $name + "!", "large-heavy")
+nameField = FormControl("Name", Input("name", "Your name", "text", {required: true}, $name))
+planField = FormControl("Plan", Select("plan", [SelectItem("free", "Free"), SelectItem("pro", "Pro")], null, null, $plan))
+summary = TextContent($count > 2 ? "You have " + $count + " seats on " + $plan : "Small team", "default")
+buttons = Buttons([inc, reset])
+inc = Button("Add seat", @Set($count, $count + 1))
+reset = Button("Reset", Action([@Reset($count, $name), @ToAssistant("Reset the form", {plan: $plan})]), "secondary")

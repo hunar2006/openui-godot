@@ -1,0 +1,10 @@
+Here is your dashboard:
+
+```openui-lang
+root = Stack([title, note]) // the entry point
+title = TextContent("Fenced code", "large-heavy")
+# a hash comment line
+note = Callout("info", "Note", "Text outside the fence is ignored.")
+```
+
+Let me know if you want changes.

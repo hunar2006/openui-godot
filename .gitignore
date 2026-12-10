@@ -1,0 +1,6 @@
+.godot/
+*.import
+!addons/openui/**/*.import
+tools/node_modules
+export_presets.cfg
+*.tmp

@@ -1,0 +1,6 @@
+root = Stack([bars, line, pie, radar])
+months = ["Jan", "Feb", "Mar", "Apr"]
+bars = BarChart(months, [Series("North", [12, 19, 7, 14]), Series("South", [8, 11, 15, 9])], "stacked", "Month", "Units")
+line = LineChart(months, [Series("Visitors", [320, 410, 380, 520])], "natural", "Month", "Visitors")
+pie = PieChart(["Rent", "Food", "Fun"], [1200, 450, 200], "donut")
+radar = RadarChart(["Speed", "Power", "Range", "Armor"], [Series("Mk I", [3, 4, 2, 5]), Series("Mk II", [5, 3, 4, 3])])

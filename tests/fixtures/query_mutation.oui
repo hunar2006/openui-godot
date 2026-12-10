@@ -1,0 +1,7 @@
+$status = "open"
+root = Stack([filter, table, create])
+orders = Query("list_orders", {status: $status}, {rows: [{id: 1, item: "Lamp", total: 40}]}, 30)
+save = Mutation("create_order", {item: $item})
+filter = FormControl("Status", Select("status", [SelectItem("open", "Open"), SelectItem("closed", "Closed")], null, null, $status))
+table = Table([Col("Id", orders.rows.id), Col("Item", orders.rows.item), Col("Total", orders.rows.total, "number")])
+create = Buttons([Button("Create", Action([@Run(save), @Run(orders), @Reset($item)]), "primary")])

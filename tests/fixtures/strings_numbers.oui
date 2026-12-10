@@ -1,0 +1,6 @@
+root = Stack([a, b, c, d, e])
+a = TextContent("Escapes: \"quoted\" \\ tab\tnewline\nunicode é 😀", "default")
+b = TextContent('Single quotes with \'escapes\' and "doubles"')
+c = TextContent("Numbers " + 1.5e3 + " " + -0.25 + " " + 10 / 4 + " " + 7 - 2)
+d = TextContent("Emoji 🚀 and accents ñandú")
+e = TextContent("Bad escape \q stays raw")

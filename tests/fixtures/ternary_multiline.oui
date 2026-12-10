@@ -1,0 +1,5 @@
+$tab = "a"
+root = Stack([view])
+view = $tab == "a"
+  ? Card([TextContent("Tab A")])
+  : Card([TextContent("Tab B")])
