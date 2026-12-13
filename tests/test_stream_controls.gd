@@ -17,6 +17,7 @@ func run(runner: Object) -> void:
 	_test_stream_cards_and_each_identity()
 	_test_stream_chart_identity_and_height()
 	_test_chart_data()
+	_test_query_chart()
 	_test_dynamic_root_and_clear_reuse()
 	_test_malformed_data_regressions()
 
@@ -281,6 +282,28 @@ func _test_chart_data() -> void:
 	r.render_now()
 	chart = _find(r, "OpenUIChart") as OpenUIChart
 	t.check(chart.datasets[0].points == [Vector3(4.5, 10, 0)], "scatter charts accept numeric text from state")
+	_done(r)
+
+
+func _test_query_chart() -> void:
+	var r := _renderer()
+	r.tool_handler = func(_tool: String, _args: Dictionary) -> Dictionary:
+		return {
+			"columns": ["Day", "Views", "Sales"],
+			"results": [["Mon", " 12.5 ", 0], ["Tue", null, true], ["Wed", "invalid"], ["Thu", "", -3]],
+		}
+	r.set_text('root = AreaChart(report.columns, report.results)\nreport = Query("report", {}, {columns: ["Day", "Views"], results: [["Preview", 2]]})')
+	r.render_now()
+	var chart := _find(r, "OpenUIChart") as OpenUIChart
+	t.check(chart != null and chart.labels == PackedStringArray(["Preview"]), "chart renders query defaults while streaming")
+	r.finish()
+	r.render_now()
+	t.check(_find(r, "OpenUIChart") == chart and chart.labels == PackedStringArray(["Mon", "Tue", "Wed", "Thu"]),
+			"query results replace the preview in the same chart")
+	t.check(chart.series == [
+		{"name": "Views", "values": [12.5, null, null, null]},
+		{"name": "Sales", "values": [0.0, 1.0, null, -3.0]},
+	], "columns become series without turning missing cells into zeros", str(chart.series))
 	_done(r)
 
 

@@ -57,6 +57,7 @@ var _had_data := false
 var _was_streaming := false
 
 const PAD := 8.0
+const CATEGORY_WIDTH := 90.0
 
 
 func _init() -> void:
@@ -224,10 +225,10 @@ func _legend_items() -> PackedStringArray:
 			for d in datasets:
 				out.append(OpenUIValues.display(d.get("name", "")) if d is Dictionary else "")
 			return out
-	if series.size() <= 1 and kind != Kind.RADAR:
-		return out
 	for s in series:
 		out.append(OpenUIValues.display(s.get("name", "")) if s is Dictionary else "")
+	if out.size() == 1 and out[0].is_empty():
+		out.clear()
 	return out
 
 
@@ -345,7 +346,8 @@ static func _nice(v: float) -> float:
 
 func _plot_rect(rect: Rect2) -> Rect2:
 	var fs := _font_size()
-	var left := 44.0 + (fs + 4.0 if y_label != "" else 0.0)
+	var tick_width := CATEGORY_WIDTH if kind == Kind.HORIZONTAL_BAR else 44.0
+	var left := tick_width + (fs + 4.0 if y_label != "" else 0.0)
 	var bottom := fs * 2.0 + 6.0 + (fs + 4.0 if x_label != "" else 0.0)
 	return Rect2(rect.position + Vector2(left, PAD), rect.size - Vector2(left + PAD * 2, bottom + PAD))
 
@@ -510,8 +512,7 @@ func _draw_horizontal(rect: Rect2) -> void:
 	if n == 0 or series.is_empty():
 		return
 	var fs := _font_size()
-	var label_w := 90.0
-	var plot := Rect2(rect.position + Vector2(label_w, PAD), rect.size - Vector2(label_w + PAD * 2, fs * 2.0 + PAD * 2))
+	var plot := _plot_rect(rect)
 	if plot.size.x <= 1.0 or plot.size.y <= 1.0:
 		return
 	var stacked := variant == "stacked"
@@ -526,7 +527,7 @@ func _draw_horizontal(rect: Rect2) -> void:
 	var every := maxi(1, ceili(n * (float(fs) + 4.0) / maxf(plot.size.y, 1.0)))
 	for i in n:
 		if i % every == 0:
-			_text(Vector2(rect.position.x + 2, plot.position.y + slot * (i + 0.5) + fs * 0.35), labels[i], label_color, HORIZONTAL_ALIGNMENT_RIGHT, label_w - 8)
+			_text(Vector2(plot.position.x - CATEGORY_WIDTH, plot.position.y + slot * (i + 0.5) + fs * 0.35), labels[i], label_color, HORIZONTAL_ALIGNMENT_RIGHT, CATEGORY_WIDTH - PAD)
 		var group_h := slot * 0.7
 		var bar_h := group_h if stacked else group_h / series.size()
 		var base_pos := 0.0
@@ -744,23 +745,14 @@ func _category_tooltip(index: int) -> String:
 
 func _get_tooltip(at_position: Vector2) -> String:
 	match kind:
-		Kind.BAR, Kind.LINE, Kind.AREA:
+		Kind.BAR, Kind.LINE, Kind.AREA, Kind.HORIZONTAL_BAR:
 			var lh := _draw_legend_height()
 			var plot := _plot_rect(Rect2(Vector2(0, lh), size - Vector2(0, lh)))
 			if labels.is_empty() or plot.size.x <= 0.0 or plot.size.y <= 0.0 or not plot.has_point(at_position):
 				return ""
-			var i := clampi(int((at_position.x - plot.position.x) / (plot.size.x / labels.size())), 0, labels.size() - 1)
-			return _category_tooltip(i)
-		Kind.HORIZONTAL_BAR:
-			var lh := _draw_legend_height()
-			var fs := _font_size()
-			var label_w := 90.0
-			var rect := Rect2(Vector2(0, lh), size - Vector2(0, lh))
-			var plot := Rect2(rect.position + Vector2(label_w, PAD), rect.size - Vector2(label_w + PAD * 2, fs * 2.0 + PAD * 2))
-			if labels.is_empty() or plot.size.x <= 0.0 or plot.size.y <= 0.0 or not plot.has_point(at_position):
-				return ""
-			var i := clampi(int((at_position.y - plot.position.y) / (plot.size.y / labels.size())), 0, labels.size() - 1)
-			return _category_tooltip(i)
+			var relative := (at_position - plot.position) / plot.size
+			var fraction := relative.y if kind == Kind.HORIZONTAL_BAR else relative.x
+			return _category_tooltip(clampi(int(fraction * labels.size()), 0, labels.size() - 1))
 		Kind.PIE, Kind.RADIAL, Kind.STACKED_BAR:
 			var lines := PackedStringArray()
 			for i in mini(labels.size(), values.size()):

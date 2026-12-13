@@ -508,8 +508,12 @@ class ChartBuilder extends OpenUIComponentBuilder:
 					datasets.append({"name": str_prop(dp, "name"), "points": pts})
 				chart.set_data([], [], [], datasets)
 			_:
+				var source := array_prop(props, "series")
+				if not source.is_empty() and source[0] is Array:
+					_set_query_rows(chart, labels, source)
+					return
 				var series: Array = []
-				for s in array_prop(props, "series"):
+				for s in source:
 					var sp: Dictionary
 					if OpenUIValues.is_element(s) and s.get("props") is Dictionary:
 						sp = s["props"]
@@ -520,3 +524,25 @@ class ChartBuilder extends OpenUIComponentBuilder:
 					var vals: Variant = sp.get("values")
 					series.append({"name": str_prop(sp, "category", str_prop(sp, "name")), "values": vals if vals is Array else []})
 				chart.set_data(labels, series)
+
+	# Query results put categories in column zero and measurements to the right.
+	static func _set_query_rows(chart: OpenUIChart, columns: Array, rows: Array) -> void:
+		var labels: Array = []
+		var series: Array[Dictionary] = []
+		for i in range(1, columns.size()):
+			series.append({"name": OpenUIValues.display(columns[i]), "values": []})
+		for row in rows:
+			if not row is Array:
+				continue
+			labels.append(row[0] if not row.is_empty() else null)
+			for i in series.size():
+				var cell: Variant = row[i + 1] if i + 1 < row.size() else null
+				series[i]["values"].append(_chart_number(cell))
+		chart.set_data(labels, series)
+
+	static func _chart_number(value: Variant) -> Variant:
+		if value is bool:
+			return 1.0 if value else 0.0
+		if value is String and not value.strip_edges().is_empty():
+			value = OpenUIValues.js_string_to_number(value)
+		return float(value) if OpenUIValues.is_number(value) and is_finite(float(value)) else null
