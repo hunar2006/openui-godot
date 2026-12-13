@@ -31,9 +31,10 @@ jobs:
       - name: Import and run all suites
         run: |
           godot --headless --import 2>&1 | tee import.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' import.log; then exit 1; fi
           godot --headless -s tests/run_tests.gd 2>&1 | tee test.log
           grep -E '[1-9][0-9]* checks, 0 failures' test.log
-          if grep -E 'SCRIPT ERROR:|^ERROR:' import.log test.log; then exit 1; fi
+          if grep -E 'SCRIPT ERROR:|^ERROR:' test.log; then exit 1; fi
 
   benchmark:
     name: Streaming cost
@@ -43,7 +44,9 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       - run: bash .github/install-godot.sh 4.5.1
-      - run: godot --headless --import
+      - run: |
+          godot --headless --import 2>&1 | tee import.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' import.log; then exit 1; fi
       - name: Measure parse and native control updates
         run: |
           godot --headless -s tools/benchmark.gd -- reference 2>&1 | tee current.log

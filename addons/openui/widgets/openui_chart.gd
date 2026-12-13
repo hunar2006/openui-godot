@@ -719,7 +719,7 @@ func _draw_scatter(rect: Rect2) -> void:
 			var pos := Vector2(
 				plot.position.x + (p.x - lo.x) / span_x * plot.size.x,
 				plot.end.y - (p.y - lo.y) / span_y * plot.size.y)
-			var pz := p.z if is_finite(p.z) else 0.0
+			var pz: float = p.z if is_finite(p.z) else 0.0
 			var r := (4.0 + (clampf(pz, 0.0, 100.0) / 100.0 * 8.0 if pz > 0.0 else 0.0)) * _progress
 			if r <= 0.0:
 				continue

@@ -180,7 +180,9 @@ func _test_carousel_nav() -> void:
 	var prev := r.find_child("Prev", true, false) as Button
 	var next := r.find_child("Next", true, false) as Button
 	t.check(prev != null and next != null and not prev.visible and not next.visible, "single slide Carousel hides prev and next buttons")
+	_done(r)
 
+	r = _renderer()
 	r.set_text('root = Carousel([[TextContent("One")], [TextContent("Two")], [TextContent("Three")], [TextContent("Four")]])', true)
 	r.render_now()
 	await tree.process_frame
