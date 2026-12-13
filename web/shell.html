@@ -114,7 +114,25 @@
     };
     resize();
     new ResizeObserver(resize).observe(canvas.parentElement);
-    let command, live = false, failed = false, model;
+    let command, liveResponse = false, ignoreRenders = false, model, closeRequest;
+
+    // Godot 4.5.1 calls Response.abort(), which browsers do not implement.
+    // Attach a signal to just the next Nebius POST, then restore fetch.
+    function trackRequest() {
+      const original = window.fetch;
+      const controller = new AbortController();
+      const restore = () => { if (window.fetch === capture) window.fetch = original; };
+      function capture(url, options) {
+        if (options?.method !== 'POST' || !/^https:\/\/api\.tokenfactory\.nebius\.com(?::443)?\/v1\/chat\/completions$/.test(url)) {
+          return original(url, options);
+        }
+        restore();
+        return original(url, {...options, signal: controller.signal});
+      }
+      window.fetch = capture;
+      closeRequest = () => { restore(); controller.abort(); };
+    }
+
     window.openuiDemo = {
       ready(callback, shop, currentModel, active) {
         command = callback;
@@ -122,25 +140,35 @@
         for (const id of ['mira', 'chat', 'settings']) el(id).disabled = false;
         el('mira').setAttribute('aria-pressed', shop);
         el('chat').setAttribute('aria-pressed', !shop);
-        el('chat').textContent = shop ? 'Dashboard' : 'Stream again';
         this.mode(active);
         el('loading').hidden = true;
       },
       mode(active) {
-        live = active;
-        el('settings').textContent = live ? 'Live settings' : 'Use your key';
-        el('status').textContent = live ? 'Live · Nebius' : 'Replay · No key needed';
+        // A stopped response may still have one deferred render in Godot.
+        ignoreRenders = liveResponse;
+        const inChat = el('chat').getAttribute('aria-pressed') === 'true';
+        el('chat').textContent = inChat ? (active ? 'Ask Nebius' : 'Stream again') : 'Dashboard';
+        el('settings').textContent = active ? 'Live settings' : 'Use your key';
+        el('status').textContent = active ? 'Live · Nebius' : 'Replay · No key needed';
       },
-      started() {
-        failed = false;
+      started(fromNetwork) {
+        if (fromNetwork) trackRequest();
+        liveResponse = fromNetwork;
+        ignoreRenders = false;
+        delete el('status').dataset.control;
         el('status').textContent = 'Waiting for text…';
       },
-      rendered(chars, streaming) {
-        if (failed) return;
-        el('status').textContent = `${live ? 'Live' : 'Replay'} · ${chars} chars · ${streaming ? 'Streaming' : 'Ready'}`;
+      requestClosed() {
+        closeRequest?.();
+        closeRequest = undefined;
+      },
+      rendered(chars, streaming, control) {
+        if (ignoreRenders) return;
+        el('status').dataset.control = control;
+        el('status').textContent = `${liveResponse ? 'Live' : 'Replay'} · ${chars} chars · ${streaming ? 'Streaming' : 'Ready'}`;
       },
       failed() {
-        failed = true;
+        ignoreRenders = true;
         el('status').textContent = 'Request failed · Try replay';
       }
     };

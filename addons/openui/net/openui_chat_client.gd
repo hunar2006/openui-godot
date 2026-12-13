@@ -22,6 +22,8 @@ signal response_started
 signal text_received(delta: String, full_text: String)
 ## Emitted when the response is complete.
 signal response_finished(full_text: String)
+## Emitted when a live connection closes, including cancellation and errors.
+signal request_closed
 ## Emitted when the request fails (network, HTTP status or API error).
 signal request_failed(message: String)
 
@@ -110,7 +112,12 @@ func is_busy() -> bool:
 	return _state != 0 or _replay_text != ""
 
 
-## True when requests would go to the network.
+## Distinguishes a live response from a local replay even when a key is set.
+func is_live_request() -> bool:
+	return _http != null
+
+
+## True when a nonempty API key is available.
 func has_api_key() -> bool:
 	return api_key.strip_edges() != ""
 
@@ -155,13 +162,16 @@ func replay(text: String) -> void:
 
 ## Stops the current response.
 func cancel() -> void:
-	if _http != null:
+	var was_live := is_live_request()
+	if was_live:
 		_http.close()
 	_http = null
 	_state = 0
 	_replay_text = ""
 	_body = ""
 	_raw.clear()
+	if was_live:
+		request_closed.emit()
 
 
 func _start_request(messages: Array) -> void:

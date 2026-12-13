@@ -57,7 +57,7 @@ func _ready() -> void:
 
 	_prompt.text_submitted.connect(_send_user)
 	_send_button.pressed.connect(func() -> void: _send_user(_prompt.text))
-	_stop_button.pressed.connect(_stop)
+	_stop_button.pressed.connect(stop_response)
 	_mode.item_selected.connect(_on_mode_selected)
 	_base_url.text_changed.connect(_on_endpoint_changed)
 	_model.text_changed.connect(func(t: String) -> void: _client.model = t)
@@ -209,7 +209,7 @@ func _on_request_failed(message: String) -> void:
 		_active.set_text("root = TextCallout(\"danger\", \"The request failed\", %s)" % JSON.stringify(message), true)
 
 
-func _stop() -> void:
+func stop_response() -> void:
 	_client.cancel()
 	_finish_active()
 	_send_button.disabled = false
@@ -223,13 +223,15 @@ func _finish_active() -> void:
 
 func _on_mode_selected(index: int) -> void:
 	if _client.replay_mode != (index == 0):
+		if _client.is_live_request():
+			stop_response()
 		_client.reset_history()
 	_client.replay_mode = index == 0
 	_live_settings.visible = index == 1
 
 
 func _on_endpoint_changed(url: String) -> void:
-	_stop()
+	stop_response()
 	_client.reset_history()
 	_client.base_url = url
 	_client.api_key = ""

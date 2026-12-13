@@ -108,6 +108,11 @@ func update_mode() -> void:
 	_mode_label.text = "Live model" if _client.has_api_key() else "Replay"
 
 
+func stop_response() -> void:
+	# Discard unfinished tool calls and restore a usable local shop.
+	_client.replay(_load("shop_wares"))
+
+
 func _fit_web() -> void:
 	var compact := size.x < 1100
 	_world.scene_width = 1.0 if compact else 0.44

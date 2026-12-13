@@ -36,6 +36,7 @@ func attach(client: OpenUIChatClient, shop: bool) -> void:
 		_model = client.model
 	_apply_settings()
 	client.response_started.connect(_on_started)
+	client.request_closed.connect(func() -> void: _shell.requestClosed())
 	client.request_failed.connect(func(_reason: String) -> void: _shell.failed())
 	_shell.ready(_callback, shop, _model, client.has_api_key())
 
@@ -58,6 +59,8 @@ func _on_command(args: Array) -> void:
 			elif not shop:
 				_client.get_parent().call("send_user", "Show me a sales dashboard")
 		"settings":
+			if _client.is_live_request():
+				_client.get_parent().call("stop_response")
 			_key = str(args[1]).strip_edges()
 			_model = str(args[2]).strip_edges()
 			_apply_settings()
@@ -70,12 +73,14 @@ func _on_started() -> void:
 	var renderer := _client.renderer
 	if not renderer.rendered.is_connected(_on_rendered):
 		renderer.rendered.connect(_on_rendered.bind(renderer))
-	_shell.started()
+	_shell.started(_client.is_live_request())
 
 
-func _on_rendered(result: Dictionary, renderer: OpenUIRenderer) -> void:
-	if renderer != _client.renderer:
+func _on_rendered(_result: Dictionary, renderer: OpenUIRenderer) -> void:
+	if not is_instance_valid(_client) or renderer != _client.renderer:
 		return
-	if renderer.is_streaming() and result.get("root") == null and not result.has("rootExpression"):
+	var root := renderer.get_node("Root")
+	if renderer.is_streaming() and root.get_child_count() == 0:
 		return
-	_shell.rendered(renderer.get_text().length(), renderer.is_streaming())
+	var control := root.get_child(0).get_class() if root.get_child_count() > 0 else ""
+	_shell.rendered(renderer.get_text().length(), renderer.is_streaming(), control)
