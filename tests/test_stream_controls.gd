@@ -14,6 +14,9 @@ func run(runner: Object) -> void:
 	_test_stream_table_identity_and_paging()
 	_test_completed_table_updates()
 	_test_stream_editable_table_identity_and_edits()
+	_test_editable_table_stable_id_and_key_reorders()
+	_test_editable_table_standalone_save_reset_and_form()
+	_test_editable_table_date_and_url_cells()
 	_test_stream_cards_and_each_identity()
 	_test_stream_chart_identity_and_height()
 	_test_chart_data()
@@ -138,7 +141,10 @@ func _test_stream_editable_table_identity_and_edits() -> void:
 	t.check(grid != null and grid.get_child_count() == 6, "editable table renders 3 headers and 3 editors for first row")
 	var row1_name := grid.get_child(3) as LineEdit
 	var row1_role := grid.get_child(4) as OptionButton
+	var row1_date_cell := grid.get_child(5) as Control
 	t.check(row1_name != null and row1_name.text == "Al", "first partial row value appears in LineEdit")
+	var changes_bar := r.find_child("ChangesBar", true, false) as Control
+	t.check(changes_bar == null or not changes_bar.visible, "standalone changes bar stays hidden while streaming")
 
 	# Prefix 2: row 1 completes while data.size() is still 1.
 	var with_r1 := base + 'r1 = { id: "1", values: ["Alex Kim", "eng", "2024-01-15"] }\n'
@@ -146,14 +152,16 @@ func _test_stream_editable_table_identity_and_edits() -> void:
 	r.render_now()
 	t.check(is_instance_valid(row1_name) and grid.get_child(3) == row1_name, "row 1 LineEdit keeps identity as row 1 values complete")
 	t.check(is_instance_valid(row1_role) and grid.get_child(4) == row1_role, "row 1 OptionButton keeps identity as row 1 values complete")
+	t.check(is_instance_valid(row1_date_cell) and grid.get_child(5) == row1_date_cell, "row 1 date cell keeps identity as row 1 values complete")
 	t.check(row1_name.text == "Alex Kim", "completed row 1 text is not dropped when row count stays 1", "got: " + row1_name.text)
 	t.check(row1_role.selected == 0 and row1_role.get_item_text(row1_role.selected) == "Engineering", "completed row 1 select value is applied")
-	var row1_date := grid.get_child(5) as LineEdit
+	var row1_date := _find(row1_date_cell, "LineEdit") as LineEdit
 	t.check(row1_date != null and row1_date.text == "2024-01-15", "completed row 1 third cell is populated")
 
 	# User edits row 1 name before remaining rows arrive.
 	row1_name.text = "Alex Rivera"
 	row1_name.text_changed.emit("Alex Rivera")
+	t.check(changes_bar == null or not changes_bar.visible, "changes bar stays hidden until stream finishes")
 
 	# Remaining rows stream in one by one.
 	var acc := with_r1
@@ -169,12 +177,296 @@ func _test_stream_editable_table_identity_and_edits() -> void:
 		r.render_now()
 	t.check(is_instance_valid(row1_name) and grid.get_child(3) == row1_name, "row 1 LineEdit keeps identity as rows 2 to 5 stream in")
 	t.check(is_instance_valid(row1_role) and grid.get_child(4) == row1_role, "row 1 OptionButton keeps identity as rows 2 to 5 stream in")
+	t.check(is_instance_valid(row1_date_cell) and grid.get_child(5) == row1_date_cell, "row 1 date cell keeps identity as rows 2 to 5 stream in")
 	t.check(row1_name.text == "Alex Rivera", "user edit to row 1 survives later streamed rows")
 	var last_name := grid.get_child(3 + 4 * 3) as LineEdit
 	t.check(last_name != null and last_name.text == "Taylor Cruz", "final streamed row renders cleanly")
 	var vals := r.get_form_values()
 	var roster: Variant = vals.get("roster")
 	t.check(roster is Array and (roster as Array).size() == 5 and roster[0]["values"][0] == "Alex Rivera", "form values preserve user edit alongside streamed rows")
+	t.check(changes_bar != null and changes_bar.visible and _has_text(changes_bar, "1 change made"), "pre-completion edit appears in standalone changes bar after stream completes")
+	_done(r)
+
+
+func _test_editable_table_stable_id_and_key_reorders() -> void:
+	var r := _renderer()
+	var prog := '$cols = [\n' \
+		+ '  { type: "text", key: "name", header: "Name" },\n' \
+		+ '  { type: "select", key: "role", header: "Role", options: [{ value: "eng", label: "Engineering" }, { value: "design", label: "Design" }] },\n' \
+		+ '  { type: "number", key: "score", header: "Score" }\n' \
+		+ ']\n' \
+		+ '$rows = [\n' \
+		+ '  { id: "r1", values: ["Alex Kim", "eng", 10] },\n' \
+		+ '  { id: "r2", values: ["Jamie Lee", "design", 20] },\n' \
+		+ '  { id: "r3", values: ["Sam Patel", "eng", 30] }\n' \
+		+ ']\n' \
+		+ 'root = EditableTable("roster", $cols, $rows)\n'
+	r.set_text(prog, true)
+	r.render_now()
+	var grid := _find(r, "GridContainer") as GridContainer
+	t.check(grid != null and grid.get_child_count() == 12, "reorder test renders 3 headers and 9 editors")
+	var r1_name := grid.get_child(3) as LineEdit
+	var r2_role := grid.get_child(7) as OptionButton
+	var r1_score := grid.get_child(5) as LineEdit
+	t.check(r1_name != null and r2_role != null and r1_score != null, "initial editors resolve cleanly")
+
+	# User edits row r1 name and score, plus row r2 role.
+	r1_name.text = "Alex Rivera"
+	r1_name.text_changed.emit("Alex Rivera")
+	r1_score.text = "99.5"
+	r1_score.text_changed.emit("99.5")
+	r2_role.select(0)
+	r2_role.item_selected.emit(0)
+	var changes_bar := r.find_child("ChangesBar", true, false) as Control
+	t.check(changes_bar != null and changes_bar.visible and _has_text(changes_bar, "3 changes made"), "three edits are tracked before reorder")
+
+	# Reorder rows to [r3, r1, r2]: edits and control identity must follow row ids.
+	r.set_state("$rows", [
+		{"id": "r3", "values": ["Sam Patel", "eng", 30.0]},
+		{"id": "r1", "values": ["Alex Kim", "eng", 10.0]},
+		{"id": "r2", "values": ["Jamie Lee", "design", 20.0]},
+	])
+	r.render_now()
+	var top_name := grid.get_child(3) as LineEdit
+	t.check(top_name != null and top_name.text == "Sam Patel", "reordered row r3 at index 0 is not overwritten by r1 edit")
+	t.check(is_instance_valid(r1_name) and grid.get_child(6) == r1_name and r1_name.text == "Alex Rivera", "row r1 name editor keeps identity and edit after row reorder")
+	t.check(is_instance_valid(r1_score) and grid.get_child(8) == r1_score and r1_score.text == "99.5", "row r1 score editor keeps identity and edit after row reorder")
+	t.check(is_instance_valid(r2_role) and grid.get_child(10) == r2_role and r2_role.selected == 0, "row r2 select editor keeps identity and edit after row reorder")
+	var vals := r.get_form_values()
+	var roster: Array = vals.get("roster", [])
+	t.check(roster.size() == 3 and roster[0]["id"] == "r3" and roster[0]["values"][0] == "Sam Patel", "form values keep r3 untouched after row reorder")
+	t.check(roster[1]["id"] == "r1" and roster[1]["values"][0] == "Alex Rivera" and roster[1]["values"][2] == 99.5, "form values keep r1 edits after row reorder")
+	t.check(roster[2]["id"] == "r2" and roster[2]["values"][1] == "eng", "form values keep r2 role edit after row reorder")
+	t.check(changes_bar.visible and _has_text(changes_bar, "3 changes made"), "changed cell count stays accurate across row reorder")
+
+	# Reorder columns and insert a new leading column: edits and identity must follow column keys.
+	r.set_state("$cols", [
+		{"type": "text", "key": "note", "header": "Note"},
+		{"type": "select", "key": "role", "header": "Role", "options": [{"value": "eng", "label": "Engineering"}, {"value": "design", "label": "Design"}]},
+		{"type": "text", "key": "name", "header": "Name"},
+		{"type": "number", "key": "score", "header": "Score"},
+	])
+	r.set_state("$rows", [
+		{"id": "r3", "values": ["lead", "eng", "Sam Patel", 30.0]},
+		{"id": "r1", "values": ["core", "eng", "Alex Kim", 10.0]},
+		{"id": "r2", "values": ["ui", "design", "Jamie Lee", 20.0]},
+	])
+	r.render_now()
+	t.check(grid.columns == 4 and grid.get_child_count() == 16, "column insert and reorder updates grid columns")
+	# Row r1 is row index 1 -> header(4) + row0(4) = offset 8; cols are [note, role, name, score].
+	t.check(is_instance_valid(r1_name) and grid.get_child(8 + 2) == r1_name and r1_name.text == "Alex Rivera", "row r1 name editor keeps identity and edit after column reorder")
+	t.check(is_instance_valid(r1_score) and grid.get_child(8 + 3) == r1_score and r1_score.text == "99.5", "row r1 score editor keeps identity and edit after column reorder")
+	# Row r2 is row index 2 -> offset 12; role is col 1.
+	t.check(is_instance_valid(r2_role) and grid.get_child(12 + 1) == r2_role and r2_role.selected == 0, "row r2 select editor keeps identity and edit after column reorder")
+	roster = r.get_form_values().get("roster", [])
+	t.check(roster[1]["values"] == ["core", "eng", "Alex Rivera", 99.5], "form values align r1 edits with reordered column keys", str(roster[1]))
+	t.check(roster[2]["values"] == ["ui", "eng", "Jamie Lee", 20.0], "form values align r2 edit with reordered column keys", str(roster[2]))
+	t.check(changes_bar.visible and _has_text(changes_bar, "3 changes made"), "changed cell count stays accurate across column reorder")
+	_done(r)
+
+	# Streaming prepend: a late row referenced before an already-edited row must not steal its edit.
+	var r2 := _renderer()
+	var stream_head := 'root = EditableTable("stream_order", [c1], [late_row, first_row])\n' \
+		+ 'c1 = { type: "text", key: "name", header: "Name" }\n' \
+		+ 'first_row = { id: "first", values: ["Original"] }\n'
+	r2.set_text(stream_head, false)
+	r2.render_now()
+	var g2 := _find(r2, "GridContainer") as GridContainer
+	var first_edit := g2.get_child(1) as LineEdit
+	t.check(first_edit != null and first_edit.text == "Original", "first resolved row mounts before late preceding row")
+	first_edit.text = "Edited First"
+	first_edit.text_changed.emit("Edited First")
+	r2.set_text(stream_head + 'late_row = { id: "late", values: ["Arrived Later"] }\n', true)
+	r2.render_now()
+	var late_edit := g2.get_child(1) as LineEdit
+	t.check(late_edit != null and late_edit.text == "Arrived Later", "late prepended row keeps its own value")
+	t.check(is_instance_valid(first_edit) and g2.get_child(2) == first_edit and first_edit.text == "Edited First", "edited row keeps identity and edit when an earlier row streams in")
+	_done(r2)
+
+
+func _test_editable_table_standalone_save_reset_and_form() -> void:
+	# Standalone EditableTable outside a Form: Reset and Save Changes workflow.
+	var r := _renderer()
+	var actions: Array = []
+	var messages: Array = []
+	r.action.connect(func(e: Dictionary) -> void: actions.append(e))
+	r.assistant_message.connect(func(msg: String, _ctx: Variant, form: Variant) -> void: messages.append([msg, form]))
+	var prog := '$tick = 0\n' \
+		+ 'root = Stack([EditableTable("inventory", [c1, c2], [r1, r2]), TextContent("Tick: " + $tick)])\n' \
+		+ 'c1 = { type: "text", key: "item", header: "Item" }\n' \
+		+ 'c2 = { type: "number", key: "qty", header: "Qty" }\n' \
+		+ 'r1 = { id: "p1", values: ["Potion", 3] }\n' \
+		+ 'r2 = { id: "p2", values: ["Antidote", 5] }\n'
+	r.set_text(prog, false)
+	r.render_now()
+	var bar := r.find_child("ChangesBar", true, false) as Control
+	t.check(bar != null and not bar.visible, "standalone changes bar is hidden while streaming")
+
+	r.set_text(prog, true)
+	r.render_now()
+	t.check(not bar.visible, "standalone changes bar stays hidden when no cells are changed")
+
+	var grid := _find(r, "GridContainer") as GridContainer
+	var item1 := grid.get_child(2) as LineEdit
+	var qty2 := grid.get_child(5) as LineEdit
+	item1.text = "Hi-Potion"
+	item1.text_changed.emit("Hi-Potion")
+	qty2.text = "8"
+	qty2.text_changed.emit("8")
+	t.check(bar.visible and _has_text(bar, "2 changes made"), "standalone changes bar shows count of modified cells")
+
+	# Reverting one cell manually reduces the changed count.
+	qty2.text = "5"
+	qty2.text_changed.emit("5")
+	t.check(bar.visible and _has_text(bar, "1 change made"), "reverting a cell back to baseline decrements changed count")
+
+	# Clicking Reset restores baseline values and hides the bar.
+	var reset_btn := bar.find_child("Reset", true, false) as Button
+	var save_btn := bar.find_child("Save", true, false) as Button
+	t.check(reset_btn != null and save_btn != null, "standalone changes bar provides Reset and Save Changes buttons")
+	reset_btn.pressed.emit()
+	t.check(item1.text == "Potion" and not bar.visible, "Reset restores editor text and hides changes bar")
+	var inv: Array = r.get_form_values().get("inventory", [])
+	t.check(inv.size() == 2 and inv[0]["values"][0] == "Potion", "Reset restores form values to baseline")
+
+	# Edit and click Save Changes: emits action + assistant_message with formState and updates baseline.
+	item1.text = "Elixir"
+	item1.text_changed.emit("Elixir")
+	t.check(bar.visible and _has_text(bar, "1 change made"), "changes bar reappears on new edit")
+	save_btn.pressed.emit()
+	t.check(not bar.visible, "Save Changes hides changes bar after saving")
+	t.check(actions.size() == 1 and actions[0]["type"] == "continue_conversation" and actions[0]["humanFriendlyMessage"] == "Save Changes" and actions[0]["formName"] == "inventory", "Save Changes emits continue_conversation action with table formName", str(actions))
+	t.check(actions.size() == 1 and actions[0]["formState"] is Dictionary and actions[0]["formState"]["inventory"][0]["values"][0] == "Elixir", "Save Changes action formState carries edited rows", str(actions))
+	t.check(messages.size() == 1 and messages[0][0] == "Save Changes" and messages[0][1]["inventory"][0]["values"][0] == "Elixir", "Save Changes emits assistant_message with edited rows", str(messages))
+
+	# Unrelated re-render preserves saved value without marking it dirty again.
+	r.set_state("$tick", 1)
+	r.render_now()
+	t.check(item1.text == "Elixir" and not bar.visible, "saved edits survive unrelated re-render with clean baseline")
+
+	# A further edit followed by Reset reverts to the saved baseline ("Elixir"), not the original ("Potion").
+	item1.text = "Mega Elixir"
+	item1.text_changed.emit("Mega Elixir")
+	t.check(bar.visible and _has_text(bar, "1 change made"), "edit after Save marks table dirty against saved baseline")
+	reset_btn.pressed.emit()
+	t.check(item1.text == "Elixir" and not bar.visible, "Reset after Save reverts to last saved baseline")
+	_done(r)
+
+	# EditableTable inside a Form: preserves Form submission and hides standalone changes bar.
+	var rf := _renderer()
+	var form_msgs: Array = []
+	rf.assistant_message.connect(func(msg: String, _ctx: Variant, form: Variant) -> void: form_msgs.append([msg, form]))
+	var form_prog := 'root = Form("staff_form", Buttons([Button("Submit", @ToAssistant("Saved staff"))]), [EditableTable("roster", [c1], [r1])])\n' \
+		+ 'c1 = { type: "text", key: "name", header: "Name" }\n' \
+		+ 'r1 = { id: "1", values: ["Alex"] }\n'
+	rf.set_text(form_prog, true)
+	rf.render_now()
+	var fgrid := _find(rf, "GridContainer") as GridContainer
+	var fname := fgrid.get_child(1) as LineEdit
+	fname.text = "Jordan"
+	fname.text_changed.emit("Jordan")
+	var fbar := rf.find_child("ChangesBar", true, false) as Control
+	t.check(fbar == null or not fbar.visible, "standalone changes bar stays hidden when EditableTable is inside a Form")
+	(_find(rf, "Button", "Submit") as Button).pressed.emit()
+	t.check(form_msgs.size() == 1 and form_msgs[0][0] == "Saved staff" and form_msgs[0][1]["roster"][0]["values"][0] == "Jordan", "Form submission includes edited EditableTable rows", str(form_msgs))
+	t.check(rf.get_form_values("staff_form")["roster"][0]["values"][0] == "Jordan", "get_form_values(form_name) returns edited table rows")
+	_done(rf)
+
+
+func _test_editable_table_date_and_url_cells() -> void:
+	var r := _renderer()
+	var urls: Array[String] = []
+	r.url_requested.connect(func(u: String) -> void: urls.append(u))
+	var prog := 'root = EditableTable("schedule", [c_date, c_url], [r1, r2, r3])\n' \
+		+ 'c_date = { type: "date-single", key: "when", header: "When" }\n' \
+		+ 'c_url = { type: "url", key: "link", header: "Link" }\n' \
+		+ 'r1 = { id: "1", values: ["2024-01-15T14:30:00.000Z", "https://www.openui.com/docs"] }\n' \
+		+ 'r2 = { id: "2", values: ["not-a-date", "javascript:alert(1)"] }\n' \
+		+ 'r3 = { id: "3", values: [1705276800000, "openui.com/guide"] }\n'
+	r.set_text(prog, true)
+	r.render_now()
+
+	var grid := _find(r, "GridContainer") as GridContainer
+	var bar := r.find_child("ChangesBar", true, false) as Control
+	t.check(grid != null and grid.get_child_count() == 8, "date and url table renders 2 headers and 6 cells")
+	t.check(bar != null and not bar.visible, "normalized date display does not trigger false dirty count")
+
+	# Date parsing from ISO datetime, invalid string, and Unix ms timestamp.
+	var r1_date_cell := grid.get_child(2) as Control
+	var r2_date_cell := grid.get_child(4) as Control
+	var r3_date_cell := grid.get_child(6) as Control
+	var r1_date_in := _find(r1_date_cell, "LineEdit") as LineEdit
+	var r2_date_in := _find(r2_date_cell, "LineEdit") as LineEdit
+	var r3_date_in := _find(r3_date_cell, "LineEdit") as LineEdit
+	t.check(r1_date_in != null and r1_date_in.text == "2024-01-15", "ISO datetime value displays as YYYY-MM-DD", "got: " + (r1_date_in.text if r1_date_in != null else "null"))
+	t.check(r2_date_in != null and r2_date_in.text == "", "invalid incoming date displays empty without crashing")
+	t.check(r3_date_in != null and r3_date_in.text == "2024-01-15", "Unix millisecond timestamp displays as YYYY-MM-DD", "got: " + (r3_date_in.text if r3_date_in != null else "null"))
+
+	# Calendar popup picks a date and commits it.
+	var pick_btn := r1_date_cell.find_child("Pick", true, false) as Button
+	t.check(pick_btn != null, "date-single cell renders calendar picker button")
+	pick_btn.pressed.emit()
+	var popup := _find(pick_btn, "PopupPanel") as PopupPanel
+	t.check(popup != null and _has_text(popup, "January 2024"), "calendar popup opens on parsed year and month")
+	var day20: Button = null
+	if popup != null:
+		for b in popup.find_children("*", "Button", true, false):
+			if (b as Button).text == "20":
+				day20 = b as Button
+				break
+	t.check(day20 != null, "calendar popup renders day 20 button")
+	if day20 != null:
+		day20.pressed.emit()
+	t.check(r1_date_in.text == "2024-01-20", "picking day 20 updates date LineEdit")
+	var sched: Array = r.get_form_values().get("schedule", [])
+	t.check(sched[0]["values"][0] == "2024-01-20", "picking day 20 commits ISO date to form values")
+	t.check(bar.visible and _has_text(bar, "1 change made"), "picking a new date marks table dirty")
+
+	# Invalid typed date does not overwrite stored value and reverts on focus exit; valid leap date commits.
+	r1_date_in.text = "2024-02-30"
+	r1_date_in.text_changed.emit("2024-02-30")
+	t.check(r.get_form_values()["schedule"][0]["values"][0] == "2024-01-20", "invalid calendar date does not corrupt stored value")
+	r1_date_in.focus_exited.emit()
+	t.check(r1_date_in.text == "2024-01-20", "focus exit reverts invalid typed date to stored value")
+	r1_date_in.text = "2024-02-29"
+	r1_date_in.text_changed.emit("2024-02-29")
+	t.check(r.get_form_values()["schedule"][0]["values"][0] == "2024-02-29", "valid leap year date commits cleanly")
+	r1_date_in.text = ""
+	r1_date_in.text_changed.emit("")
+	t.check(r.get_form_values()["schedule"][0]["values"][0] == "", "clearing a date cell commits empty string")
+
+	# URL cell handling: valid https link, dangerous scheme rejection, schemeless domain normalization, warning indicator.
+	var r1_url_cell := grid.get_child(3) as Control
+	var r2_url_cell := grid.get_child(5) as Control
+	var r3_url_cell := grid.get_child(7) as Control
+	var r1_open := r1_url_cell.find_child("OpenLink", true, false) as Button
+	var r1_warn := r1_url_cell.find_child("Warning", true, false) as Label
+	t.check(r1_open != null and not r1_open.disabled and r1_warn != null and not r1_warn.visible, "valid https URL enables open button and hides warning")
+	r1_open.pressed.emit()
+	t.check(urls == ["https://www.openui.com/docs"], "clicking open button on valid URL emits url_requested", str(urls))
+
+	var r2_url_in := _find(r2_url_cell, "LineEdit") as LineEdit
+	var r2_open := r2_url_cell.find_child("OpenLink", true, false) as Button
+	var r2_warn := r2_url_cell.find_child("Warning", true, false) as Label
+	t.check(r2_open != null and r2_open.disabled and r2_warn != null and r2_warn.visible and r2_warn.tooltip_text.contains("valid URL"), "dangerous javascript URL disables open button and shows warning tooltip")
+	r2_open.pressed.emit()
+	t.check(urls == ["https://www.openui.com/docs"], "pressing disabled open button on javascript URL never emits url_requested", str(urls))
+	for bad_url in ["java\tscript:alert(1)", "file:///etc/passwd", "data:text/html,hi", "not a url"]:
+		r2_url_in.text = bad_url
+		r2_url_in.text_changed.emit(bad_url)
+		t.check(r2_open.disabled and r2_warn.visible, "unsafe or invalid URL '%s' stays blocked with warning" % bad_url)
+		r2_open.pressed.emit()
+	t.check(urls == ["https://www.openui.com/docs"], "none of the unsafe or invalid URLs emit url_requested", str(urls))
+
+	var r3_url_in := _find(r3_url_cell, "LineEdit") as LineEdit
+	var r3_open := r3_url_cell.find_child("OpenLink", true, false) as Button
+	var r3_warn := r3_url_cell.find_child("Warning", true, false) as Label
+	t.check(r3_open != null and not r3_open.disabled and r3_warn != null and not r3_warn.visible, "valid schemeless domain enables open button without warning")
+	r3_open.pressed.emit()
+	t.check(urls == ["https://www.openui.com/docs", "https://openui.com/guide"], "schemeless domain opens with https scheme", str(urls))
+	r3_url_in.text = ""
+	r3_url_in.text_changed.emit("")
+	t.check(r3_open.disabled and not r3_warn.visible, "empty URL disables open button and hides warning")
 	_done(r)
 
 
@@ -333,12 +625,12 @@ func _test_malformed_data_regressions() -> void:
 	r.render_now()
 	t.check(_has_text(r, "scalar"), "Table tolerates scalar, null and empty column data")
 
-	var bad_edit := '$cols = [{type: 99, key: "k", header: "BadType", width: "wide"}, "bad-col", {type: "select", key: "s", header: "Opts", options: "bad-opts"}]\n' \
-		+ '$rows = [{id: "1", values: "not-array"}, "bad-row", {id: "2", values: [null, 42]}]\n' \
+	var bad_edit := '$cols = [{type: 99, key: "k", header: "BadType", width: "wide"}, "bad-col", {type: "select", key: "s", header: "Opts", options: "bad-opts"}, {type: "date-single", key: "k", header: "DupKeyDate"}, {type: "url", key: "", header: "NoKeyUrl"}]\n' \
+		+ '$rows = [{id: "1", values: "not-array"}, "bad-row", {id: "1", values: [null, 42, {}, []]}, {values: ["no-id", "opt", "bad-date", "javascript:alert(1)"]}]\n' \
 		+ 'root = EditableTable("malformed", $cols, $rows)'
 	r.set_text(bad_edit, true)
 	r.render_now()
-	t.check(_find(r, "GridContainer") != null, "EditableTable tolerates malformed columns, options, widths and non-array row values")
+	t.check(_find(r, "GridContainer") != null, "EditableTable tolerates malformed columns, duplicate keys/ids, date/url junk, options, widths and non-array row values")
 
 	var bad_charts := '$vals = ["oops", null, 15]\n' \
 		+ 'root = Stack([' \

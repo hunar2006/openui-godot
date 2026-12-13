@@ -42,7 +42,7 @@ func _main() -> void:
 	if only != "suites":
 		_test_parser_fixtures(lib, only, quick)
 	if only == "" or only == "suites":
-		for suite in ["library", "message", "runtime", "tools", "content", "form_stream", "language", "stream_controls", "layout"]:
+		for suite in ["library", "message", "runtime", "tools", "content", "form_stream", "language", "stream_controls", "chart_parity", "layout"]:
 			await _run_suite("res://tests/test_%s.gd" % suite)
 	print("\n%d checks, %d failures, %.1fs" % [_checks, _failures, (Time.get_ticks_msec() - started) / 1000.0])
 	quit(1 if _failures > 0 else 0)
