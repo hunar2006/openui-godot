@@ -1,0 +1,189 @@
+name: Renderer
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: renderer-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    name: Godot ${{ matrix.version }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ['4.3', '4.5.1']
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash .github/install-godot.sh "${{ matrix.version }}"
+      - name: Import and run all suites
+        run: |
+          godot --headless --import 2>&1 | tee import.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' import.log; then exit 1; fi
+          godot --headless -s tests/run_tests.gd 2>&1 | tee test.log
+          grep -E '[1-9][0-9]* checks, 0 failures' test.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' test.log; then exit 1; fi
+
+  benchmark:
+    name: Streaming cost
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - run: bash .github/install-godot.sh 4.5.1
+      - run: |
+          godot --headless --import 2>&1 | tee import.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' import.log; then exit 1; fi
+      - name: Measure parse and native control updates
+        run: |
+          godot --headless -s tools/benchmark.gd -- reference 2>&1 | tee current.log
+          grep -x 'ok' current.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' current.log; then exit 1; fi
+      - uses: actions/checkout@v6
+        with:
+          ref: 8874e397cab01d2407e1c7365403932663d2b92a
+          path: .baseline
+      - name: Compare with the original renderer on this runner
+        run: |
+          cp tools/benchmark.gd .baseline/tools/
+          # The original editor plugin preloads icons before a clean import.
+          sed -i '/^enabled=PackedStringArray/d' .baseline/project.godot
+          godot --headless --path .baseline --import
+          godot --headless --path .baseline -s tools/benchmark.gd -- baseline 2>&1 | tee baseline.log
+          grep -x 'ok' baseline.log
+          diff <(awk '/digest / {print $NF}' baseline.log) <(awk '/digest / {print $NF}' current.log)
+          if grep -E 'SCRIPT ERROR:|^ERROR:' baseline.log; then exit 1; fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Compare the same chunks with lang core
+        env:
+          OPENUI_TELEMETRY_DISABLED: '1'
+          DO_NOT_TRACK: '1'
+        run: |
+          npm install --prefix tools --ignore-scripts --no-audit --no-fund --no-package-lock
+          node tools/benchmark_reference.mjs "$(sed -n 's/^Reference input: //p' current.log)" | tee reference.log
+          {
+            echo '```'
+            grep -E 'benchmark, Godot|p50|parse |render |both |digest ' current.log baseline.log
+            cat reference.log
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  reference:
+    name: Reference packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      OPENUI_TELEMETRY_DISABLED: '1'
+      DO_NOT_TRACK: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Rebuild signatures, prompts and every expected prefix
+        working-directory: tools
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --no-package-lock
+          npm run export-library
+          node check_coverage.mjs
+          npm run gen-fixtures
+          npm run gen-messages
+          git diff --exit-code --stat -- ../addons/openui/library ../tests/expected
+          test -z "$(git ls-files --others --exclude-standard ../tests/expected)"
+
+  web:
+    name: Web export
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: ~/.local/share/godot/export_templates/4.5.1.stable
+          key: web-release-4.5.1
+      - run: bash .github/install-godot.sh 4.5.1 web
+      - name: Build the demo without threads
+        run: |
+          mkdir -p build/web
+          godot --headless --import
+          godot --headless --export-release Web build/web/index.html 2>&1 | tee export.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' export.log; then exit 1; fi
+          test -s build/web/index.wasm && test -s build/web/index.pck
+          gzip -9nc build/web/index.wasm > build/web/index.wasm.gz
+          sed -i '/<head>/a <meta name="compressed-engine" content="gzip">' build/web/index.html
+          du -h build/web/*
+          test "$(stat -c%s build/web/index.pck)" -lt 3000000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo
+          path: build/web
+          retention-days: 3
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build/web
+
+  browser:
+    name: Browser ${{ matrix.browser }}
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, msedge, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: demo
+          path: build/web
+      - name: Check replay and delayed SSE in Godot
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          npm install --prefix web --no-save --ignore-scripts playwright@1.66.0
+          web/node_modules/.bin/playwright install --with-deps "${{ matrix.browser }}"
+          xvfb-run -a node web/smoke.mjs "${{ matrix.browser }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.browser }}
+          path: build/*.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+  pages:
+    name: Publish demo
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PAGES_ENABLED == 'true'
+    needs: [test, reference, browser, benchmark]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy

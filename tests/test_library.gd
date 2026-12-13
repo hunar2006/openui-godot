@@ -20,6 +20,9 @@ func run(t: Object) -> void:
 	_compare(t, "prompt_default", lib.prompt())
 	_compare(t, "prompt_bindings", lib.prompt({"bindings": true}))
 	_compare(t, "prompt_tools", lib.prompt({"toolCalls": true, "tools": ["get_orders", "create_order"]}))
+	var modes: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/expected/prompt_modes.json"))
+	for mode in ["editMode", "inlineMode"]:
+		t.check(lib.prompt({mode: true}).sha256_text() == modes[mode], mode + " prompt matches lang-core")
 	t.check(opts.has("examples"), "default prompt options include examples")
 
 	# Custom components join the schema, the parser and the prompt.

@@ -12,19 +12,23 @@ const PREAMBLE := "You are an AI assistant that responds using openui-lang, a de
 const ACTION_HEADER := "## Action — Button Behavior"
 const STEP_ORDER := ["Run", "ToAssistant", "OpenUrl", "Set", "Reset"]
 
+static var _restricted_re: RegEx
+
 
 static func generate(spec: Dictionary) -> String:
-	var root_name: String = spec.get("root", "Root") if spec.get("root") != null else "Root"
-	var tools: Array = spec.get("tools", []) if spec.get("tools") is Array else []
+	var root_name: String = spec["root"] if spec.get("root") is String else "Root"
+	var tools: Array = spec["tools"] if spec.get("tools") is Array else []
 	var has_tools := not tools.is_empty()
 	var tool_calls: bool = spec["toolCalls"] if spec.get("toolCalls") is bool else has_tools
 	var bindings: bool = spec["bindings"] if spec.get("bindings") is bool else tool_calls
 	var supports_expressions := tool_calls or bindings
-	var components: Dictionary = spec.get("components", {})
+	var components: Dictionary = spec["components"] if spec.get("components") is Dictionary else {}
 
 	var uses_action_expression := false
 	for c in components.values():
-		var sig: String = c.get("signature", "")
+		if not (c is Dictionary):
+			continue
+		var sig: String = c["signature"] if c.get("signature") is String else ""
 		if sig.contains("ActionExpression") or _restricted_slot(sig):
 			uses_action_expression = true
 			break
@@ -37,8 +41,10 @@ static func generate(spec: Dictionary) -> String:
 	parts.append(_component_signatures(spec, tool_calls, bindings, uses_action_expression))
 
 	var custom_functions := PackedStringArray()
-	for f in (spec.get("functions", {}) as Dictionary).values():
-		custom_functions.append(_function_line(f))
+	var functions_map: Dictionary = spec["functions"] if spec.get("functions") is Dictionary else {}
+	for f in functions_map.values():
+		if f is Dictionary and f.get("signature") is String:
+			custom_functions.append(_function_line(f))
 	var list_builtins: bool = spec["builtinFunctions"] if spec.get("builtinFunctions") is bool else supports_expressions
 	if list_builtins:
 		parts.append("")
@@ -54,8 +60,10 @@ static func generate(spec: Dictionary) -> String:
 		parts.append(_MUTATION_SECTION)
 
 	var custom_actions := PackedStringArray()
-	for a in (spec.get("actions", {}) as Dictionary).values():
-		custom_actions.append("- " + _function_line(a))
+	var actions_map: Dictionary = spec["actions"] if spec.get("actions") is Dictionary else {}
+	for a in actions_map.values():
+		if a is Dictionary and a.get("signature") is String:
+			custom_actions.append("- " + _function_line(a))
 	if uses_action_expression:
 		parts.append("")
 		parts.append(_action_section(tool_calls, bindings, custom_actions))
@@ -77,15 +85,18 @@ static func generate(spec: Dictionary) -> String:
 	parts.append(_streaming_rules(root_name, supports_expressions, tool_calls))
 
 	var examples: Array = []
-	examples.append_array(spec.get("examples", []))
-	examples.append_array(spec.get("toolExamples", []))
+	if spec.get("examples") is Array:
+		examples.append_array(spec["examples"])
+	if spec.get("toolExamples") is Array:
+		examples.append_array(spec["toolExamples"])
 	if not examples.is_empty():
 		parts.append("")
 		parts.append("## Examples")
 		parts.append("")
 		for ex in examples:
-			parts.append(ex)
-			parts.append("")
+			if ex is String:
+				parts.append(ex)
+				parts.append("")
 
 	if spec.get("editMode", false):
 		parts.append("")
@@ -96,18 +107,20 @@ static func generate(spec: Dictionary) -> String:
 
 	parts.append(_important_rules(root_name, tool_calls, bindings))
 
-	var rules: Array = spec.get("additionalRules", [])
+	var rules: Array = spec["additionalRules"] if spec.get("additionalRules") is Array else []
 	if not rules.is_empty():
 		parts.append("")
 		for r in rules:
-			parts.append("- " + r)
+			if r is String:
+				parts.append("- " + r)
 	return "\n".join(parts)
 
 
 ## A restricted action slot in a signature, e.g. `share?: @CopyToClipboard | @OpenUrl`.
 static func _restricted_slot(sig: String) -> bool:
-	var re := RegEx.create_from_string("[:|] @[A-Z]")
-	return re.search(sig) != null
+	if _restricted_re == null:
+		_restricted_re = RegEx.create_from_string("[:|] @[A-Z]")
+	return _restricted_re.search(sig) != null
 
 
 static func _function_line(f: Dictionary) -> String:
@@ -162,7 +175,8 @@ static func _builtin_steps(tool_calls: bool, bindings: bool) -> Array:
 
 
 static func _component_signatures(spec: Dictionary, tool_calls: bool, bindings: bool, uses_action_expression: bool) -> String:
-	var components: Dictionary = spec.get("components", {})
+	var components: Dictionary = spec["components"] if spec.get("components") is Dictionary else {}
+	var actions_map: Dictionary = spec["actions"] if spec.get("actions") is Dictionary else {}
 	var lines := PackedStringArray([
 		"## Component Signatures",
 		"",
@@ -172,33 +186,37 @@ static func _component_signatures(spec: Dictionary, tool_calls: bool, bindings: 
 		var steps := PackedStringArray()
 		for s in _builtin_steps(tool_calls, bindings):
 			steps.append("@" + s)
-		for a in (spec.get("actions", {}) as Dictionary).keys():
-			steps.append("@" + a)
+		for a in actions_map.keys():
+			steps.append("@" + str(a))
 		lines.append("Props typed `ActionExpression` accept one @step, or Action([@steps...]) for several. See the Action section for available steps (%s)." % ", ".join(steps))
 		for c in components.values():
-			if _restricted_slot(c.get("signature", "")):
+			if c is Dictionary and _restricted_slot(str(c.get("signature", ""))):
 				lines.append("Props typed like `@OpenUrl | @ToAssistant` accept only the steps listed.")
 				break
 	var uses_bindings := bindings
 	for c in components.values():
-		if (c.get("signature", "") as String).contains("$binding"):
+		if c is Dictionary and str(c.get("signature", "")).contains("$binding"):
 			uses_bindings = true
 	if uses_bindings:
 		lines.append("Props marked `$binding<type>` accept a `$variable` reference for two-way binding.")
 
-	var groups: Array = spec.get("componentGroups", []) if spec.get("componentGroups") is Array else []
+	var groups: Array = spec["componentGroups"] if spec.get("componentGroups") is Array else []
 	if not groups.is_empty():
 		var grouped := {}
 		for group in groups:
+			if not (group is Dictionary) or not (group.get("components") is Array):
+				continue
 			lines.append("")
-			lines.append("### " + group["name"])
+			lines.append("### " + str(group.get("name", "")))
 			for name in group["components"]:
 				if grouped.has(name) or not components.has(name):
 					continue
 				grouped[name] = true
 				lines.append(_format_sig(components[name]))
-			for note in group.get("notes", []):
-				lines.append(note)
+			var notes: Variant = group.get("notes")
+			if notes is Array:
+				for note in notes:
+					lines.append(str(note))
 		var ungrouped: Array = []
 		for name in components.keys():
 			if not grouped.has(name):
@@ -211,15 +229,17 @@ static func _component_signatures(spec: Dictionary, tool_calls: bool, bindings: 
 	else:
 		lines.append("")
 		for c in components.values():
-			lines.append(_format_sig(c))
+			if c is Dictionary:
+				lines.append(_format_sig(c))
 	return "\n".join(lines)
 
 
 static func _format_sig(c: Dictionary) -> String:
+	var sig: String = str(c.get("signature", ""))
 	var desc: Variant = c.get("description")
 	if desc is String and desc != "":
-		return "%s — %s" % [c["signature"], desc]
-	return c["signature"]
+		return "%s — %s" % [sig, desc]
+	return sig
 
 
 static func _builtin_functions_section(custom: PackedStringArray, tool_calls: bool) -> String:
@@ -293,10 +313,11 @@ static func json_schema_type(schema: Dictionary) -> String:
 	if OpenUIValues.str_is(type, "object"):
 		var props: Variant = schema.get("properties")
 		if props is Dictionary and not props.is_empty():
-			var required: Array = schema.get("required", [])
+			var required: Array = schema["required"] if schema.get("required") is Array else []
 			var fields := PackedStringArray()
 			for k in props:
-				fields.append("%s%s: %s" % [k, "" if required.has(k) else "?", json_schema_type(props[k])])
+				var sub: Dictionary = props[k] if props[k] is Dictionary else {}
+				fields.append("%s%s: %s" % [k, "" if required.has(k) else "?", json_schema_type(sub)])
 			return "{%s}" % ", ".join(fields)
 		return "object"
 	return "any"
@@ -317,7 +338,7 @@ static func _default_for_schema(schema: Dictionary) -> Variant:
 		var props: Variant = schema.get("properties")
 		if props is Dictionary:
 			for k in props:
-				out[k] = _default_for_schema(props[k])
+				out[k] = _default_for_schema(props[k]) if props[k] is Dictionary else null
 		return out
 	return null
 
@@ -334,15 +355,16 @@ static func _tools_section(tools: Array) -> String:
 		var args := ""
 		var input: Variant = t.get("inputSchema")
 		if input is Dictionary and input.get("properties") is Dictionary:
-			var required: Array = input.get("required", [])
+			var required: Array = input["required"] if input.get("required") is Array else []
 			var fields := PackedStringArray()
 			for k in input["properties"]:
-				fields.append("%s%s: %s" % [k, "" if required.has(k) else "?", json_schema_type(input["properties"][k])])
+				var prop_schema: Dictionary = input["properties"][k] if input["properties"][k] is Dictionary else {}
+				fields.append("%s%s: %s" % [k, "" if required.has(k) else "?", json_schema_type(prop_schema)])
 			args = ", ".join(fields)
 		var ret := ""
 		if t.get("outputSchema") is Dictionary:
 			ret = " → " + json_schema_type(t["outputSchema"])
-		var line := "- %s(%s)%s" % [t["name"], args, ret]
+		var line := "- %s(%s)%s" % [str(t.get("name", "")), args, ret]
 		if t.get("description") is String and t["description"] != "":
 			line += "\n  " + t["description"]
 		lines.append(line)

@@ -32,38 +32,68 @@ var _fallback := OpenUIFallbackBuilder.new()
 ## component id, new ones are created (with an appear tween) and nodes for
 ## items that went away are freed.
 func sync_children(container: Node, items: Variant) -> void:
+	if container == null:
+		return
 	var list: Array = []
-	_flatten(items, list)
+	_flatten(items, list, 0)
 	var existing := {}
+	var stale: Array[Node] = []
+	var unmanaged_prefix := 0
+	var saw_managed := false
 	for child in container.get_children():
+		if child.is_queued_for_deletion():
+			continue
 		if child.has_meta(KEY_META):
-			existing[child.get_meta(KEY_META)] = child
-	var seen := {}
-	var index := 0
-	for i in list.size():
-		var item: Variant = list[i]
-		var key := _key_for(item, i, seen)
+			saw_managed = true
+			var k: Variant = child.get_meta(KEY_META)
+			if k is String and child is Control and not existing.has(k):
+				existing[k] = child
+			else:
+				stale.append(child)
+		elif not saw_managed:
+			unmanaged_prefix += 1
+	var occ := {}
+	var used := {}
+	var entries: Array[Dictionary] = []
+	for item in list:
+		var key := _key_for(item, occ, used)
 		var type_key := _type_key(item)
+		entries.append({"item": item, "key": key, "type_key": type_key, "replaced": false})
+	for k in existing.keys():
+		if not used.has(k):
+			stale.append(existing[k])
+			existing.erase(k)
+	for entry in entries:
+		var key: String = entry["key"]
 		var node: Control = existing.get(key)
-		if node != null and node.get_meta(TYPE_META) != type_key:
+		if node != null and not OpenUIValues.str_is(node.get_meta(TYPE_META, ""), entry["type_key"]):
+			stale.append(node)
 			existing.erase(key)
-			container.remove_child(node)
-			node.queue_free()
-			node = null
+			entry["replaced"] = true
+	for dead in stale:
+		if dead.get_parent() == container:
+			container.remove_child(dead)
+		dead.queue_free()
+	var index := unmanaged_prefix
+	for entry in entries:
+		var item: Variant = entry["item"]
+		var key: String = entry["key"]
+		var type_key: String = entry["type_key"]
+		var node: Control = existing.get(key)
 		if node == null:
 			node = _create(item)
 			node.set_meta(KEY_META, key)
 			node.set_meta(TYPE_META, type_key)
 			container.add_child(node)
-			_appear(node)
+			if not bool(entry["replaced"]):
+				_appear(node)
 		else:
 			existing.erase(key)
 		_update(node, item)
-		container.move_child(node, index)
+		var target := mini(index, container.get_child_count() - 1)
+		if target >= 0 and node.get_index() != target:
+			container.move_child(node, target)
 		index += 1
-	for leftover in existing.values():
-		container.remove_child(leftover)
-		leftover.queue_free()
 
 
 ## Renders a single item (or nothing for null) into [param container].
@@ -71,64 +101,94 @@ func sync_child(container: Node, item: Variant) -> void:
 	sync_children(container, [] if item == null else [item])
 
 
-func _flatten(items: Variant, out: Array) -> void:
+## True when [param v] is a well-formed element Dictionary with a non-empty typeName.
+func is_valid_element(v: Variant) -> bool:
+	return OpenUIValues.is_element(v) and v.get("typeName") is String and String(v["typeName"]) != ""
+
+
+static func _element_props(el: Dictionary) -> Dictionary:
+	var p: Variant = el.get("props")
+	return p if p is Dictionary else {}
+
+
+func _flatten(items: Variant, out: Array, depth: int = 0) -> void:
+	if depth > 32:
+		return
 	if items is Array:
 		for it in items:
-			_flatten(it, out)
-	elif items != null and not (items is Dictionary and not OpenUIValues.is_element(items)):
+			_flatten(it, out, depth + 1)
+	elif items != null and not (items is Dictionary and not is_valid_element(items)):
 		out.append(items)
 
 
-func _key_for(item: Variant, index: int, seen: Dictionary) -> String:
-	var base := ""
-	if OpenUIValues.is_element(item):
+func _key_for(item: Variant, occ: Dictionary, used: Dictionary) -> String:
+	var base := "t"
+	if is_valid_element(item):
 		var cid: Variant = item.get("componentId")
-		base = ("c:" + str(cid)) if cid != null else ("i:%d:%s" % [index, item["typeName"]])
-	else:
-		base = "t:%d" % index
-	if seen.has(base):
-		base += "#%d" % index
-	seen[base] = true
-	return base
+		var sid: Variant = item.get("statementId")
+		if cid is String and cid != "":
+			base = "c:" + cid
+		elif sid is String and sid != "":
+			base = "s:" + sid
+		else:
+			base = "e:" + String(item["typeName"])
+	var count: int = int(occ.get(base, 0))
+	occ[base] = count + 1
+	var key := base if count == 0 else "%s#%d" % [base, count]
+	while used.has(key):
+		count += 1
+		key = "%s#%d" % [base, count]
+	used[key] = true
+	return key
 
 
 func _type_key(item: Variant) -> String:
-	if not OpenUIValues.is_element(item):
+	if not is_valid_element(item):
 		return "#text"
-	var b := builder_for(item["typeName"])
-	return item["typeName"] + ":" + b.variant_key(item["props"])
+	var type_name: String = item["typeName"]
+	var b := builder_for(type_name)
+	return type_name + ":" + b.variant_key(_element_props(item))
 
 
 func builder_for(type_name: String) -> OpenUIComponentBuilder:
+	if library == null:
+		return _fallback
 	var b: Object = library.get_builder(type_name)
 	return b if b is OpenUIComponentBuilder else _fallback
 
 
 func _create(item: Variant) -> Control:
-	if not OpenUIValues.is_element(item):
+	if not is_valid_element(item):
 		var label := Label.new()
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		return label
+	var type_name: String = item["typeName"]
 	var prev := current
 	current = item
-	var node := builder_for(item["typeName"]).create(item["props"], self)
+	var node := builder_for(type_name).create(_element_props(item), self)
 	current = prev
-	node.name = item["typeName"]
+	if node == null:
+		node = Control.new()
+	node.name = type_name
 	return node
 
 
 func _update(node: Control, item: Variant) -> void:
-	if not OpenUIValues.is_element(item):
-		(node as Label).text = OpenUIValues.display(item)
+	if not is_valid_element(item):
+		if node is Label:
+			var text := OpenUIValues.display(item)
+			if (node as Label).text != text:
+				(node as Label).text = text
 		return
+	var type_name: String = item["typeName"]
 	var prev := current
 	current = item
-	builder_for(item["typeName"]).update(node, item["props"], self)
+	builder_for(type_name).update(node, _element_props(item), self)
 	current = prev
 
 
 func _appear(node: Control) -> void:
-	if not animate or not renderer.is_inside_tree():
+	if not animate or renderer == null or not renderer.is_inside_tree() or not node.is_inside_tree():
 		return
 	node.modulate.a = 0.0
 	var tween := node.create_tween()
@@ -139,11 +199,15 @@ func _appear(node: Control) -> void:
 # Theme helpers
 
 func gap(name: Variant, fallback: String = "m") -> int:
+	if renderer == null:
+		return 8
 	var key: String = name if name is String and name != "" else fallback
 	return renderer.get_theme_constant("gap_" + key, "OpenUI")
 
 
 func color(name: String) -> Color:
+	if renderer == null:
+		return Color.WHITE
 	return renderer.get_theme_color(name, "OpenUI")
 
 
@@ -165,8 +229,16 @@ func read(value: Variant, fallback: Variant = null) -> Variant:
 
 ## Writes through a $binding prop. Does nothing for plain values.
 func write(value: Variant, new_value: Variant) -> void:
-	if is_binding(value):
-		store.set_value(value["target"], new_value)
+	if not is_binding(value):
+		return
+	var next: Variant = new_value
+	if value.get("expr") is Dictionary:
+		var scope := evaluator.extra_scope
+		evaluator.extra_scope = scope.duplicate()
+		evaluator.extra_scope["$value"] = new_value
+		next = evaluator.evaluate(value["expr"])
+		evaluator.extra_scope = scope
+	store.set_value(value["target"], next)
 
 
 # ---------------------------------------------------------------------------
@@ -182,7 +254,8 @@ func push_form(form_name: String) -> void:
 
 
 func pop_form() -> void:
-	_form_stack.remove_at(_form_stack.size() - 1)
+	if not _form_stack.is_empty():
+		_form_stack.remove_at(_form_stack.size() - 1)
 
 
 func _form(form_name: String) -> Dictionary:
@@ -202,10 +275,10 @@ func register_field(field_name: String, rules: Variant, binding: Variant = null)
 
 ## The current value of a field: its $binding, else the value the user set.
 func field_value(field_name: String, binding: Variant = null, fallback: Variant = null, form_name: Variant = null) -> Variant:
-	var form := _form(current_form() if form_name == null else form_name)
+	var form := _form(current_form() if form_name == null else str(form_name))
 	if is_binding(binding):
 		return read(binding, fallback)
-	return form["values"].get(field_name, fallback)
+	return form["values"].get(field_name, binding if binding != null else fallback)
 
 
 ## Called by input builders when the user edits a field.
@@ -214,12 +287,13 @@ func set_field_value(form_name: String, field_name: String, value: Variant, bind
 	form["values"][field_name] = value
 	if form["errors"].has(field_name):
 		form["errors"].erase(field_name)
-		renderer.call("queue_render")
+		if is_instance_valid(renderer):
+			renderer.call("queue_render")
 	write(binding, value)
 
 
 func field_error(field_name: String, form_name: Variant = null) -> String:
-	var form := _form(current_form() if form_name == null else form_name)
+	var form := _form(current_form() if form_name == null else str(form_name))
 	return form["errors"].get(field_name, "")
 
 
@@ -255,12 +329,13 @@ static func parse_rules(rules: Variant) -> Array:
 	var out: Array = []
 	if rules is Dictionary:
 		for k in rules:
+			var key_str := str(k)
 			var v: Variant = rules[k]
 			if v is bool:
 				if v:
-					out.append({"type": k})
+					out.append({"type": key_str})
 			elif v != null:
-				out.append({"type": k, "arg": v})
+				out.append({"type": key_str, "arg": v})
 	elif rules is Array:
 		for r in rules:
 			if r is String:

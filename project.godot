@@ -8,14 +8,16 @@ config/description="Native OpenUI Lang renderer for Godot 4: streaming LLM gener
 run/main_scene="res://demo/chat/chat_demo.tscn"
 config/features=PackedStringArray("4.3")
 
+[autoload]
+
+WebDemo="*res://demo/web_demo.gd"
+
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=800
 window/stretch/aspect="expand"
-
-
-
+window/stretch/mode.web="canvas_items"
 
 [editor_plugins]
 

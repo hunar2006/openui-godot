@@ -59,11 +59,13 @@ func _count(node: Node) -> int:
 
 func _test_builders_cover_library() -> void:
 	var lib := OpenUILibrary.default_library()
-	var missing: Array = []
+	var data_only: Array = []
 	for n in lib.component_names():
-		if lib.get_builder(n) == null and not n in OpenUIDefaultBuilders.DATA_ONLY:
-			missing.append(n)
-	t.check(missing.is_empty(), "every default component has a native builder", "missing: " + str(missing))
+		if lib.get_builder(n) == null:
+			data_only.append(n)
+	t.check(data_only.size() == OpenUIDefaultBuilders.DATA_ONLY.size() and
+			data_only.all(func(n: String) -> bool: return n in OpenUIDefaultBuilders.DATA_ONLY),
+			"only data components lack a native builder", str(data_only))
 
 
 func _test_fixtures_stream() -> void:
@@ -180,6 +182,7 @@ func _test_open_url() -> void:
 	t.check(urls == ["https://www.openui.com"], "@OpenUrl emits url_requested")
 	t.check(OpenUIRenderer.is_safe_url("https://a.com") and OpenUIRenderer.is_safe_url("http://a.com/x"), "http and https are allowed")
 	t.check(not OpenUIRenderer.is_safe_url("javascript:alert(1)") and not OpenUIRenderer.is_safe_url("file:///etc/passwd") and not OpenUIRenderer.is_safe_url("steam://run/1"), "other schemes are never opened")
+	t.check(not OpenUIRenderer.is_safe_url("https:///path") and not OpenUIRenderer.is_safe_url("http://example.org\nx"), "links need a host and no whitespace")
 	_done(r)
 
 
@@ -237,6 +240,11 @@ func _test_shop_demo() -> void:
 	var r: OpenUIRenderer = shop.get_node("%Renderer")
 	(shop.get_node("%Client") as OpenUIChatClient).cancel()
 	r.animate_appear = false
+	r.set_text('order = Query("buy", {item: "Healing Potion"})\nroot = TextContent("Look around")', true)
+	r.render_now()
+	t.check(shop.get("gold") == 150 and shop.get("bag").is_empty() and r.get_query_status("order").status == "error",
+			"a query cannot make a purchase without a player action")
+	r.clear()
 	r.set_text(FileAccess.get_file_as_string("res://demo/replays/shop_wares.oui"), true)
 	r.render_now()
 	r.render_now()

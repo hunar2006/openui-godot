@@ -25,8 +25,14 @@ const _BINARY := {
 	T.AND: ["&&", PREC_AND], T.OR: ["||", PREC_OR],
 }
 
+## Deepest nesting (and longest operator chain) that is parsed. Far beyond any
+## real program, but low enough that a model stuck repeating "[" or "a + "
+## cannot overflow GDScript's call stack here or in later tree walks.
+const MAX_DEPTH := 200
+
 var _tokens: Array[Dictionary]
 var _pos := 0
+var _depth := 0
 static var _eof := {"t": T.EOF, "v": null, "start": -1}
 
 
@@ -67,9 +73,19 @@ func _infix_prec(t: int) -> int:
 
 
 func _expr(min_prec: int) -> Dictionary:
+	if _depth >= MAX_DEPTH:
+		_adv() # Always consume something, so callers' loops end.
+		return {"k": "Null"}
+	_depth += 1
 	var left := _prefix()
+	var chain := 0
 	while _infix_prec(_cur()["t"]) > min_prec:
 		left = _infix(left)
+		chain += 1
+		if chain >= MAX_DEPTH:
+			left = {"k": "Null"}
+			chain = 0
+	_depth -= 1
 	return left
 
 

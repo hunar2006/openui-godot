@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#131619">
+  <title>OpenUI for Godot | Mira's Curios</title>
+  <link rel="icon" href="data:,">
+  $GODOT_HEAD_INCLUDE
+  <style>
+    :root {
+      color-scheme: dark;
+      --night: #131619; --ink: #fcf4e1; --coin: #ffca68; --mist: #b7bebf; --line: #383e41;
+      font: 16px/1.45 "Trebuchet MS", "Gill Sans", sans-serif;
+      color: var(--ink); background: var(--night);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
+    header, nav, footer { display: flex; align-items: center; gap: .55rem; }
+    header { padding: 10px 16px; border-bottom: 1px solid var(--line); }
+    strong { font: bold 20px Georgia, serif; margin-right: 1rem; }
+    a { color: var(--mist); text-underline-offset: .25em; }
+    button, input { color: inherit; font: inherit; border: 1px solid var(--line); border-radius: 7px; padding: .48em .85em; }
+    button { background: transparent; cursor: pointer; font-size: .95rem; }
+    button:hover, button:focus-visible { border-color: var(--coin); }
+    button:disabled { opacity: .55; cursor: wait; }
+    button[aria-pressed=true], .primary { color: var(--night); background: var(--coin); border-color: var(--coin); }
+    #status { margin-left: auto; font: 13px "Cascadia Mono", monospace; color: var(--mist); }
+    #settings { margin-left: .5rem; }
+    main { position: relative; flex: 1; min-height: 0; }
+    canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
+    #loading { position: absolute; inset: 0; text-align: center; background: radial-gradient(ellipse at 50% 35%, #40302a, #1d191c 50%, #131619); }
+    #loading:not([hidden]) { display: grid; place-items: center; }
+    h1, h2 { font: bold clamp(2rem, 5vw, 3.8rem)/1 Georgia, serif; margin: 1rem 0; }
+    h2 { font-size: 1.8rem; }
+    svg { width: 80px; }
+    p { color: var(--mist); }
+    progress { display: block; width: min(300px, 75vw); height: 6px; margin: 2rem auto .7rem; accent-color: var(--coin); }
+    dialog { max-width: min(92vw, 450px); background: #1c2126; color: var(--ink); border: 1px solid var(--line); padding: 1.5rem; border-radius: 16px; }
+    dialog::backdrop { background: #09090bc9; }
+    label, input { display: block; width: 100%; }
+    input { margin: .3rem 0 1rem; background: var(--night); }
+    footer { justify-content: end; flex-wrap: wrap; }
+    #clear { margin-right: auto; }
+    @media (max-width: 900px) { strong, header a { display: none; } }
+    @media (max-width: 600px) {
+      header { padding: 7px; flex-wrap: wrap; gap: .3rem; }
+      nav { gap: .3rem; }
+      button { font-size: .86rem; padding: .6em; }
+      #settings { margin-left: auto; }
+      #status { order: 1; flex-basis: 100%; text-align: center; font-size: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>OpenUI for Godot</strong>
+    <nav aria-label="Demos">
+      <button id="mira" disabled>Mira's shop</button>
+      <button id="chat" disabled>Dashboard</button>
+    </nav>
+    <span id="status">Replay · No key needed</span>
+    <button id="settings" disabled>Use your key</button>
+    <a href="https://github.com/hunar2006/openui-godot" target="_blank" rel="noopener">GitHub</a>
+  </header>
+  <main>
+    <canvas id="canvas" tabindex="0" aria-label="Godot demo">This demo needs WebGL 2.</canvas>
+    <div id="loading">
+      <section>
+        <svg viewBox="0 0 64 70" role="img" aria-label="Mira in a tall pointed hat">
+          <path fill="#c9662f" d="M11 65L14 29H50L54 65Z"/>
+          <circle fill="#efb781" cx="32" cy="41" r="17"/>
+          <path fill="#76589f" d="M2 32L16 26L43 2L49 26L62 32Z"/>
+          <path fill="#4e356e" d="M2 32L16 26H49L62 32Z"/>
+          <circle fill="#ffca68" cx="29" cy="20" r="3"/>
+          <path stroke="#261811" stroke-width="3" d="M26 38V42M38 38V42"/>
+          <path stroke="#922e2a" stroke-width="2" fill="none" d="M27 46Q32 53 37 46"/>
+          <path fill="#3f5f7a" d="M9 69L14 59H50L55 69Z"/>
+          <path stroke="#ffca68" stroke-width="2" d="M17 63H47"/>
+        </svg>
+        <h1>Mira's Curios</h1>
+        <p>Buy a potion. Talk down the price. Watch your bag.</p>
+        <progress aria-label="Download"></progress>
+        <div id="progress" role="status">Opening the shop in Godot…</div>
+        <noscript>Enable JavaScript to run Godot.</noscript>
+      </section>
+    </div>
+  </main>
+  <dialog aria-labelledby="title">
+    <form method="dialog" autocomplete="off">
+      <h2 id="title">Use your own key</h2>
+      <p>New messages go straight to Nebius and may cost credits. Your key stays in memory until you clear it or reload.</p>
+      <label>Nebius API key<input type="password" id="key" autocomplete="off" required></label>
+      <label>Model<input id="model" required spellcheck="false"></label>
+      <p>Both providers allow the browser preflight. OpenUI Gateway recommends keeping inference keys on a server. Use the desktop demo for Gateway.</p>
+      <footer>
+        <button type="button" id="clear">Use replay</button>
+        <button type="button" id="cancel">Cancel</button>
+        <button class="primary">Go live</button>
+      </footer>
+    </form>
+  </dialog>
+  <script src="$GODOT_URL"></script>
+  <script>
+    'use strict';
+    const el = id => document.getElementById(id);
+    const canvas = el('canvas'), dialog = document.querySelector('dialog');
+    const progress = document.querySelector('progress');
+    const resize = () => {
+      const scale = Math.min(devicePixelRatio, 2);
+      canvas.width = Math.round(canvas.clientWidth * scale);
+      canvas.height = Math.round(canvas.clientHeight * scale);
+    };
+    resize();
+    new ResizeObserver(resize).observe(canvas.parentElement);
+    let command, liveResponse = false, ignoreRenders = false, model, closeRequest;
+
+    // Godot 4.5.1 calls Response.abort(), which browsers do not implement.
+    // Attach a signal to just the next Nebius POST, then restore fetch.
+    function trackRequest() {
+      const original = window.fetch;
+      const controller = new AbortController();
+      const restore = () => { if (window.fetch === capture) window.fetch = original; };
+      function capture(url, options) {
+        if (options?.method !== 'POST' || !/^https:\/\/api\.tokenfactory\.nebius\.com(?::443)?\/v1\/chat\/completions$/.test(url)) {
+          return original(url, options);
+        }
+        restore();
+        return original(url, {...options, signal: controller.signal});
+      }
+      window.fetch = capture;
+      closeRequest = () => { restore(); controller.abort(); };
+    }
+
+    window.openuiDemo = {
+      ready(callback, shop, currentModel, active) {
+        command = callback;
+        model = currentModel;
+        for (const id of ['mira', 'chat', 'settings']) el(id).disabled = false;
+        el('mira').setAttribute('aria-pressed', shop);
+        el('chat').setAttribute('aria-pressed', !shop);
+        this.mode(active);
+        el('loading').hidden = true;
+      },
+      mode(active) {
+        // A stopped response may still have one deferred render in Godot.
+        ignoreRenders = liveResponse;
+        const inChat = el('chat').getAttribute('aria-pressed') === 'true';
+        el('chat').textContent = inChat ? (active ? 'Ask Nebius' : 'Stream again') : 'Dashboard';
+        el('settings').textContent = active ? 'Live settings' : 'Use your key';
+        el('status').textContent = active ? 'Live · Nebius' : 'Replay · No key needed';
+      },
+      started(fromNetwork) {
+        if (fromNetwork) trackRequest();
+        liveResponse = fromNetwork;
+        ignoreRenders = false;
+        delete el('status').dataset.control;
+        el('status').textContent = 'Waiting for text…';
+      },
+      requestClosed() {
+        closeRequest?.();
+        closeRequest = undefined;
+      },
+      rendered(chars, streaming, control) {
+        if (ignoreRenders) return;
+        el('status').dataset.control = control;
+        el('status').textContent = `${liveResponse ? 'Live' : 'Replay'} · ${chars} chars · ${streaming ? 'Streaming' : 'Ready'}`;
+      },
+      failed() {
+        ignoreRenders = true;
+        el('status').textContent = 'Request failed · Try replay';
+      }
+    };
+    for (const id of ['mira', 'chat']) {
+      el(id).onclick = () => { canvas.focus(); command(id); };
+    }
+    el('settings').onclick = () => { el('model').value = model; dialog.showModal(); };
+    el('cancel').onclick = () => dialog.close();
+    el('clear').onclick = () => { command('settings', '', model); dialog.close(); };
+    dialog.onclose = () => { el('key').value = ''; canvas.focus(); };
+    dialog.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      if (!el('key').value.trim() || !el('model').value.trim()) return;
+      model = el('model').value.trim();
+      command('settings', el('key').value, model);
+      el('key').value = '';
+      dialog.close();
+    };
+    const fail = message => {
+      progress.hidden = true;
+      el('progress').textContent = message;
+      el('loading').hidden = false;
+    };
+    async function start() {
+      const missing = Engine.getMissingFeatures({threads: false});
+      if (missing.length) return fail('This demo needs ' + missing.join(', '));
+      const engine = new Engine($GODOT_CONFIG);
+      // Pages cannot set Content-Encoding for us. Only intercept the engine
+      // asset during startup. Local exports and older browsers use plain Wasm.
+      const nativeFetch = window.fetch;
+      if (document.querySelector('meta[name="compressed-engine"]') && window.DecompressionStream) {
+        window.fetch = async (url, options) => {
+          if (url !== 'index.wasm') return nativeFetch(url, options);
+          const asset = await nativeFetch('index.wasm.gz', options);
+          if (!asset.ok) return nativeFetch(url, options);
+          return new Response(asset.body.pipeThrough(new DecompressionStream('gzip')),
+            {headers: {'Content-Type': 'application/wasm'}});
+        };
+      }
+      await engine.startGame({
+        canvas, persistentPaths: [],
+        args: [location.hash === '#chat' ? 'res://demo/chat/chat_demo.tscn' : 'res://demo/shop/shop_demo.tscn'],
+        onProgress(loaded, total) {
+          if (total > 0) {
+            progress.value = loaded / total;
+            el('progress').textContent = loaded < total ? `Loading Godot · ${Math.round(progress.value * 100)}%` : 'Starting Godot…';
+          }
+        }
+      }).finally(() => { window.fetch = nativeFetch; });
+    }
+    start().catch(() => fail('Could not start Godot. Check your connection and reload.'));
+  </script>
+</body>
+</html>

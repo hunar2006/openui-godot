@@ -12,7 +12,8 @@ static func trend_text(trend: Variant) -> String:
 	if not trend is Dictionary or not OpenUIValues.is_number(trend.get("value")):
 		return ""
 	var up: bool = trend.get("direction", "up") == "up"
-	return ("▲ +" if up else "▼ −") + OpenUIValues.format_number(absf(float(trend["value"]))) + "%"
+	var icon := OpenUIIcons.glyph("trending-up" if up else "trending-down")
+	return icon + (" +" if up else " -") + OpenUIValues.format_number(absf(float(trend["value"]))) + "%"
 
 
 static func trend_variation(trend: Variant) -> StringName:
@@ -49,7 +50,10 @@ class TextBuilder extends OpenUIComponentBuilder:
 		var sv := str_prop(props, "subtextVariant", "text")
 		sub.theme_type_variation = &"OpenUIMuted"
 		if sv == "metric":
-			sub.theme_type_variation = &"OpenUINegative" if sub.text.strip_edges().begins_with("-") else &"OpenUIPositive"
+			if sub.text.strip_edges().begins_with("-"):
+				sub.theme_type_variation = &"OpenUINegative"
+			elif sub.text.strip_edges().begins_with("+"):
+				sub.theme_type_variation = &"OpenUIPositive"
 
 
 class IconTextBuilder extends OpenUIComponentBuilder:
@@ -162,6 +166,7 @@ class MetricBuilder extends OpenUIComponentBuilder:
 		row.add_child(value)
 		var prev := RichTextLabel.new()
 		prev.name = "Previous"
+		prev.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		prev.bbcode_enabled = true
 		prev.fit_content = true
 		prev.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -247,22 +252,28 @@ class CardBlockBuilder extends OpenUIComponentBuilder:
 		var holder := MarginContainer.new()
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		holder.add_child(grid)
-		holder.resized.connect(func() -> void:
-			grid.columns = 1 if holder.size.x < 440 and holder.get_meta(&"responsive", true) else columns)
+		holder.resized.connect(_resize_grid.bind(holder, grid))
 		return holder
+
+	func _resize_grid(holder: Control, grid: GridContainer) -> void:
+		var available := maxi(1, int(holder.size.x / 220.0)) if holder.get_meta(&"responsive", true) else columns
+		grid.columns = mini(columns, available)
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var items := node.get_node("Items") as Container
 		var gap_value: Variant = props.get("gap")
+		if gap_value is String and gap_value.ends_with("px") and gap_value.trim_suffix("px").is_valid_float():
+			gap_value = clampf(gap_value.to_float(), 0.0, 512.0)
 		var gap := int(gap_value) if OpenUIValues.is_number(gap_value) else ctx.gap(gap_value if gap_value is String else "s")
 		if items is GridContainer:
 			items.add_theme_constant_override("h_separation", gap)
 			items.add_theme_constant_override("v_separation", gap)
 			node.set_meta(&"responsive", props.get("responsive") != false)
+			_resize_grid(node, items)
 		else:
 			items.add_theme_constant_override("separation", gap)
 		ctx.sync_children(items, props.get("items"))
-		var action: Variant = props.get("action")
+		var action: Variant = null if ctx.streaming else props.get("action")
 		var i := 0
 		for c in items.get_children():
 			var item := c as Control
@@ -271,6 +282,8 @@ class CardBlockBuilder extends OpenUIComponentBuilder:
 				item.custom_minimum_size.x = 240
 			item.set_meta(&"openui_block_action", action)
 			item.set_meta(&"openui_index", i)
+			item.set_meta(&"openui_form", ctx.current_form())
+			item.focus_mode = Control.FOCUS_ALL if action != null else Control.FOCUS_NONE
 			item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if action != null else Control.CURSOR_ARROW
 			if not item.has_meta(&"openui_click"):
 				item.set_meta(&"openui_click", true)
@@ -278,14 +291,16 @@ class CardBlockBuilder extends OpenUIComponentBuilder:
 			i += 1
 
 	func _on_item_input(event: InputEvent, item: Control, ctx: OpenUIRenderContext) -> void:
-		if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		var clicked: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+		if not clicked and not (item.has_focus() and event.is_action_pressed("ui_accept")):
 			return
 		var action: Variant = OpenUIComponentBuilder.meta(item, &"openui_block_action")
 		if action == null:
 			return
-		var title: String = item.get_meta(&"openui_item_title", "")
-		var context := {"itemIndex": item.get_meta(&"openui_index", 0), "itemId": OpenUIComponentBuilder.meta(item, &"openui_item_id"), "itemTitle": title if title != "" else null}
-		ctx.trigger(title, OpenUICardComponents.with_item_context(action, context), "", false)
+		var context := OpenUICardComponents._item_context(item.get_meta(&"openui_item", {}), item.get_meta(&"openui_index", 0))
+		var title := OpenUIValues.display(context.get("itemTitle", context.get("itemHeaderTitle", context.get("itemBody"))))
+		item.accept_event()
+		ctx.trigger(title, OpenUICardComponents.with_item_context(action, context), item.get_meta(&"openui_form", ""), false)
 
 
 static func _item_panel(variation: StringName = &"OpenUICardSunk") -> PanelContainer:
@@ -305,18 +320,49 @@ static func _slot(parent: Node, slot_name: String, expand := false) -> VBoxConta
 	return box
 
 
-static func _remember(node: Control, props: Dictionary, title: String) -> void:
-	if props.get("id") != null:
-		node.set_meta(&"openui_item_id", props["id"])
-	node.set_meta(&"openui_item_title", title)
+static func _props(element: Variant) -> Dictionary:
+	return element["props"] if OpenUIValues.is_element(element) else {}
 
 
-static func _title_of(el: Variant) -> String:
-	if OpenUIValues.is_element(el):
-		for k in ["title", "value", "text"]:
-			if el["props"].get(k) is String:
-				return el["props"][k]
-	return el if el is String else ""
+# Build the reference context only on activation, from the latest item props.
+static func _item_context(item: Dictionary, index: int) -> Dictionary:
+	var props := _props(item)
+	var context := {"itemIndex": index, "itemId": props.get("id")}
+	match item.get("typeName"):
+		"SnippetCardItem":
+			var lhs := _props(props.get("lhs"))
+			context["itemTitle"] = lhs.get("title")
+			context["itemSubtitle"] = lhs.get("subtitle")
+			context["itemValue"] = _props(props.get("rhs")).get("value")
+		"OverviewCardItem":
+			var top := _props(props.get("top"))
+			context["itemTitle"] = top.get("title", top.get("value"))
+			context["itemSubtitle"] = top.get("subtitle", top.get("subtext"))
+			context["itemMetricValue"] = _props(props.get("bottom")).get("value")
+		"ContextCardItem":
+			var title: Variant = props.get("title")
+			context["itemTitle"] = title if title is String else _props(title).get("text")
+			context["itemBody"] = props.get("body")
+			context["itemBgColor"] = props.get("bgColor")
+			context["itemBgImageSrc"] = props.get("bgImageSrc")
+			context["itemBgImageAlt"] = props.get("bgImageAlt")
+		"CompositeCardItem":
+			var header := _props(props.get("header"))
+			var footer: Dictionary = props["footer"] if props.get("footer") is Dictionary else {}
+			context["itemHeaderTitle"] = header.get("title", header.get("value"))
+			context["itemHeaderSubtitle"] = header.get("subtitle", header.get("subtext"))
+			context["itemHeaderAlt"] = header.get("alt")
+			context["itemBodyCount"] = OpenUIComponentBuilder.array_prop(props, "body").size()
+			context["itemFooterPrice"] = _props(footer.get("price")).get("value")
+			context["itemFooterButtonLabel"] = _props(footer.get("button")).get("label")
+		"VisualCardItem":
+			var body := _props(props.get("body"))
+			context["itemTag"] = _props(props.get("tag")).get("text")
+			context["itemBody"] = body.get("value")
+			context["itemBodySubtext"] = body.get("subtext")
+			context["itemBgImageSrc"] = props.get("bgImageSrc")
+			context["itemBgImageAlt"] = props.get("bgImageAlt")
+	return context
 
 
 class SnippetCardItemBuilder extends OpenUIComponentBuilder:
@@ -331,7 +377,7 @@ class SnippetCardItemBuilder extends OpenUIComponentBuilder:
 		return panel
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		OpenUICardComponents._remember(node, props, OpenUICardComponents._title_of(props.get("lhs")))
+		node.set_meta(&"openui_item", ctx.current)
 		ctx.sync_child(node.get_node("Row/Left"), props.get("lhs"))
 		ctx.sync_child(node.get_node("Row/Right"), props.get("rhs"))
 
@@ -348,7 +394,7 @@ class OverviewCardItemBuilder extends OpenUIComponentBuilder:
 		return panel
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		OpenUICardComponents._remember(node, props, OpenUICardComponents._title_of(props.get("top")))
+		node.set_meta(&"openui_item", ctx.current)
 		ctx.sync_child(node.get_node("Col/Top"), props.get("top"))
 		ctx.sync_child(node.get_node("Col/Bottom"), props.get("bottom"))
 
@@ -394,12 +440,16 @@ class ContextCardItemBuilder extends OpenUIComponentBuilder:
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var t: Variant = props.get("title")
-		OpenUICardComponents._remember(node, props, OpenUICardComponents._title_of(t))
+		node.theme_type_variation = &"OpenUICardSunk" if str_prop(props, "bgColor") == "gray" else &"OpenUICard"
+		node.set_meta(&"openui_item", ctx.current)
 		var title := node.get_node("Col/Title") as Label
 		title.visible = t is String
 		title.text = t if t is String else ""
 		ctx.sync_child(node.get_node("Col/TitleTag"), t if OpenUIValues.is_element(t) else null)
-		OpenUIContentComponents.set_markdown(node.get_node("Col/Body") as RichTextLabel, str_prop(props, "body"))
+		var body := node.get_node("Col/Body") as RichTextLabel
+		OpenUIContentComponents.set_markdown(body, str_prop(props, "body"))
+		# A link owns its click. Ordinary text passes clicks to the card.
+		body.mouse_filter = Control.MOUSE_FILTER_STOP if body.text.contains("[url") else Control.MOUSE_FILTER_PASS
 		OpenUICardComponents._set_background(node, props.get("bgImageSrc"), props.get("bgImageAlt"))
 
 
@@ -422,7 +472,7 @@ class CompositeCardItemBuilder extends OpenUIComponentBuilder:
 		return panel
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		OpenUICardComponents._remember(node, props, OpenUICardComponents._title_of(props.get("header")))
+		node.set_meta(&"openui_item", ctx.current)
 		ctx.sync_child(node.get_node("Col/Header"), props.get("header"))
 		ctx.sync_children(node.get_node("Col/Body"), props.get("body"))
 		var footer: Variant = props.get("footer")
@@ -445,13 +495,14 @@ class VisualCardItemBuilder extends OpenUIComponentBuilder:
 		col.add_child(spacer)
 		var body_panel := PanelContainer.new()
 		body_panel.name = "BodyPanel"
+		body_panel.mouse_filter = Control.MOUSE_FILTER_PASS
 		body_panel.theme_type_variation = &"OpenUICard"
 		col.add_child(body_panel)
 		OpenUICardComponents._slot(body_panel, "Body")
 		return panel
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		OpenUICardComponents._remember(node, props, OpenUICardComponents._title_of(props.get("body")))
+		node.set_meta(&"openui_item", ctx.current)
 		ctx.sync_child(node.get_node("Col/Tag"), props.get("tag"))
 		ctx.sync_child(node.get_node("Col/BodyPanel/Body"), props.get("body"))
 		OpenUICardComponents._set_background(node, props.get("bgImageSrc"), props.get("bgImageAlt"))

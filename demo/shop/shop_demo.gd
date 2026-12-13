@@ -67,7 +67,8 @@ func _ready() -> void:
 	gold = starting_gold
 	_coin_icon.text = OpenUIIcons.glyph("coins")
 	OpenUIIcons.use_icon_font(_coin_icon)
-	_renderer.tool_handler = _handle_tool
+	_renderer.tool_handler = _query
+	_renderer.mutation_handler = _purchase
 	_renderer.assistant_message.connect(_on_choice)
 	_client.renderer = _renderer
 	_client.prompt_options = {"toolCalls": true, "tools": TOOLS}
@@ -79,10 +80,15 @@ func _ready() -> void:
 	_input.text_submitted.connect(say)
 	_say_button.pressed.connect(func() -> void: say(_input.text))
 	_back.pressed.connect(func() -> void: get_tree().change_scene_to_file(CHAT_SCENE))
-	_mode_label.text = "Played by %s" % _client.model if _client.has_api_key() else "Offline replay (no API key)"
+	if OS.has_feature("web"):
+		resized.connect(_fit_web)
+		_fit_web()
+		get_node("/root/WebDemo").attach(_client, true)
+	update_mode()
 	_refresh_hud()
 	_player_line.visible = false
-	_speak("Show me your wares", true)
+	# Opening the scene should never spend a visitor's credits.
+	_client.replay(_load("shop_wares"))
 	if OS.get_cmdline_user_args().has("--autoplay"):
 		add_child(preload("res://demo/shop/shop_autopilot.gd").new())
 
@@ -93,16 +99,32 @@ func say(text: String) -> void:
 	if text == "" or _client.is_busy():
 		return
 	_input.text = ""
-	_speak(text, false)
-
-
-func _speak(text: String, silent: bool) -> void:
-	_player_line.visible = not silent
+	_player_line.visible = true
 	_player_line.text = "You: " + text
-	if _client.has_api_key() and not silent:
-		_client.send(text)
-	else:
-		_client.send(text, _replay_for(text))
+	_client.send(text, _replay_for(text))
+
+
+func update_mode() -> void:
+	_mode_label.text = "Live model" if _client.has_api_key() else "Replay"
+
+
+func stop_response() -> void:
+	# Discard unfinished tool calls and restore a usable local shop.
+	_client.replay(_load("shop_wares"))
+
+
+func _fit_web() -> void:
+	var compact := size.x < 1100
+	_world.scene_width = 1.0 if compact else 0.44
+	_world.anchor_bottom = 0.45 if compact else 1.0
+	$Dialogue.anchor_left = 0.0 if compact else 0.45
+	$Dialogue.anchor_top = 0.36 if compact else 0.0
+	$BagPanel.anchor_top = 0.36 if compact else 1.0
+	$BagPanel.anchor_bottom = $BagPanel.anchor_top
+	$BagPanel.offset_left = size.x - 240.0 if compact else 16.0
+	$BagPanel.offset_right = size.x - 16.0 if compact else 280.0
+	$BagPanel.offset_top = -130.0 if compact else -150.0
+	$BagPanel.offset_bottom = -8.0 if compact else -16.0
 
 
 func _on_choice(message: String, _context: Variant, _form_state: Variant) -> void:
@@ -132,14 +154,18 @@ func _on_failed(message: String) -> void:
 # ---------------------------------------------------------------------------
 # Game tools, called by Query() and Mutation() in Mira's answers.
 
-func _handle_tool(tool: String, args: Dictionary) -> Variant:
+func _query(tool: String, _args: Dictionary) -> Dictionary:
+	if tool != "get_shop":
+		return {"error": "Ask Mira before buying."}
+	var items: Array = []
+	for item_name in wares:
+		var w: Dictionary = wares[item_name]
+		items.append({"name": item_name, "price": w["price"], "stock": w["stock"], "description": w["description"]})
+	return {"gold": gold, "items": items}
+
+
+func _purchase(tool: String, args: Dictionary) -> Dictionary:
 	match tool:
-		"get_shop":
-			var items: Array = []
-			for item_name in wares:
-				var w: Dictionary = wares[item_name]
-				items.append({"name": item_name, "price": w["price"], "stock": w["stock"], "description": w["description"]})
-			return {"gold": gold, "items": items}
 		"buy":
 			var item := str(args.get("item", ""))
 			return _sell(item, int(wares.get(item, {}).get("price", 0)))

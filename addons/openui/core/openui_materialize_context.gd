@@ -4,6 +4,8 @@ extends RefCounted
 ## MaterializeCtx): the symbol table, the component catalog, and the errors
 ## and unresolved references collected along the way.
 
+const MAX_DEPTH := 128
+
 ## Statement id -> AST of its expression.
 var syms: Dictionary = {}
 ## Component name -> {"params": Array of param defs}. Empty means "no catalog".
@@ -20,6 +22,8 @@ var current_statement_id: Variant = null
 ## Statement ids not reached from root yet (they become "orphaned").
 var unreached: Dictionary = {}
 var memo: Dictionary = {}
+## Current AST recursion depth (malformed/adversarial nesting guard).
+var depth := 0
 
 
 func has_component(name: String) -> bool:

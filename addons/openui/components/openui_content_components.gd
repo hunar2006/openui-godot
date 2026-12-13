@@ -48,6 +48,7 @@ static func make_label(variation: StringName = &"", wrap := true) -> Label:
 static func make_badge(diameter: float) -> Control:
 	var badge := Control.new()
 	badge.name = "Badge"
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.custom_minimum_size = Vector2(diameter, diameter)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -190,18 +191,26 @@ class CalloutBuilder extends OpenUIComponentBuilder:
 	# 3 seconds after it becomes visible (same as the React library).
 	func _visibility(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var binding: Variant = props.get("visible")
+		var timer := node.get_node_or_null("Dismiss") as Timer
 		if text_callout or not ctx.is_binding(binding):
+			if timer != null:
+				timer.stop()
 			node.visible = true
 			return
 		var v: Variant = ctx.read(binding, false)
-		var shown: bool = v == true or (v is String and v == "true")
+		var shown: bool = (v is bool and v) or (v is String and v == "true")
 		node.visible = shown
-		if shown and not node.has_meta(&"openui_timer") and node.is_inside_tree():
-			node.set_meta(&"openui_timer", true)
-			node.get_tree().create_timer(3.0).timeout.connect(func() -> void:
-				if is_instance_valid(node):
-					node.remove_meta(&"openui_timer")
-					ctx.write(binding, false))
+		if timer == null:
+			timer = Timer.new()
+			timer.name = "Dismiss"
+			timer.one_shot = true
+			node.add_child(timer)
+			timer.timeout.connect(func() -> void: ctx.write(node.get_meta(&"openui_visible"), false))
+		node.set_meta(&"openui_visible", binding)
+		if not shown:
+			timer.stop()
+		elif timer.is_stopped() and node.is_inside_tree():
+			timer.start(3.0)
 
 
 class ImageBuilder extends OpenUIComponentBuilder:
@@ -285,10 +294,19 @@ class CodeBlockBuilder extends OpenUIComponentBuilder:
 		var box := VBoxContainer.new()
 		box.name = "Box"
 		panel.add_child(box)
+		var header := HBoxContainer.new()
+		header.name = "Header"
+		box.add_child(header)
 		var lang := OpenUIContentComponents.make_label(&"OpenUISmall", false)
 		lang.name = "Language"
-		box.add_child(lang)
+		lang.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		header.add_child(lang)
 		var code := TextEdit.new()
+		var copy := Button.new()
+		copy.theme_type_variation = &"OpenUIButtonTertiary"
+		copy.text = "Copy code"
+		copy.pressed.connect(func() -> void: DisplayServer.clipboard_set(code.text))
+		header.add_child(copy)
 		code.name = "Code"
 		code.editable = false
 		code.scroll_fit_content_height = true
@@ -313,7 +331,7 @@ class CodeBlockBuilder extends OpenUIComponentBuilder:
 		return panel
 
 	func update(node: Control, props: Dictionary, _ctx: OpenUIRenderContext) -> void:
-		(node.get_node("Box/Language") as Label).text = str_prop(props, "language").to_upper()
+		(node.get_node("Box/Header/Language") as Label).text = str_prop(props, "language").to_upper()
 		var code := node.get_node("Box/Code") as TextEdit
 		var text := str_prop(props, "codeString")
 		if code.text != text:
@@ -325,6 +343,7 @@ class TagBuilder extends OpenUIComponentBuilder:
 
 	func create(_props: Dictionary, _ctx: OpenUIRenderContext) -> Control:
 		var panel := PanelContainer.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS
 		panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		OpenUIContentComponents.set_compact(panel)
@@ -532,13 +551,13 @@ class ListItemBuilder extends OpenUIComponentBuilder:
 			image.url = OpenUIValues.display(img_data.get("src"))
 			image.alt = OpenUIValues.display(img_data.get("alt"))
 		var action: Variant = props.get("action")
-		var action_text := str_prop(props, "actionLabel")
+		var action_text := str_prop(props, "actionLabel") if action != null else ""
 		(node.get_node("Row/ActionLabel") as Label).text = (action_text + "  ›") if action_text != "" else ("›" if action != null else "")
 		if action != null:
 			button.set_meta(&"openui_action", action)
 		elif button.has_meta(&"openui_action"):
 			button.remove_meta(&"openui_action")
-		button.set_meta(&"openui_label", action_text if action_text != "" else title)
+		button.set_meta(&"openui_label", title)
 		button.mouse_filter = Control.MOUSE_FILTER_STOP if action != null else Control.MOUSE_FILTER_IGNORE
 		button.focus_mode = Control.FOCUS_ALL if action != null else Control.FOCUS_NONE
 		button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if action != null else Control.CURSOR_ARROW

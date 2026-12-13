@@ -56,11 +56,17 @@ var library: OpenUILibrary:
 		library = value
 		_stream = null
 		_context = null
+		_rendered_text = ""
 ## Handles Query()/Mutation() tool calls: func(tool, args) -> result or Signal.
 var tool_handler: Callable:
 	set(value):
 		tool_handler = value
 		_queries.handler = value
+## Optional separate handler for actions. Keep automatic queries read only.
+var mutation_handler: Callable:
+	set(value):
+		mutation_handler = value
+		_queries.mutation_handler = value
 
 var store := OpenUIStore.new()
 var _queries := OpenUIQueryManager.new()
@@ -69,6 +75,7 @@ var _context: OpenUIRenderContext
 var _evaluator := OpenUIEvaluator.new()
 var _result: Dictionary = {}
 var _text := ""
+var _rendered_text := ""
 var _complete := false
 var _render_queued := false
 var _root_box: VBoxContainer
@@ -117,10 +124,14 @@ func _has_inherited_theme() -> bool:
 func set_text(full_text: String, complete: bool = false) -> void:
 	if _stream == null:
 		_stream = library.create_stream_parser()
+	elif full_text == _text and complete == _complete and not _result.is_empty():
+		return
 	_text = full_text
 	_complete = complete
 	_result = _stream.set_text(full_text, complete)
-	store.declare(_result.get("stateDeclarations", {}))
+	var decls: Variant = _result.get("stateDeclarations")
+	if decls is Dictionary:
+		store.declare(decls)
 	queue_render()
 
 
@@ -150,20 +161,29 @@ func get_result() -> Dictionary:
 ## Removes the rendered UI, state and form values.
 func clear() -> void:
 	_text = ""
+	_rendered_text = ""
 	_result = {}
 	_complete = false
+	_render_queued = false
+	_refresh_elapsed.clear()
 	if _stream != null:
 		_stream.reset()
 	store.clear()
 	_queries.clear()
 	_context = null
 	for child in _root_box.get_children():
+		_root_box.remove_child(child)
 		child.queue_free()
 	_error_label.visible = false
 
 
 func get_state() -> Dictionary:
 	return store.snapshot()
+
+
+## Current tool status for the given query statement, with any error message.
+func get_query_status(id: String) -> Dictionary:
+	return _queries.query_status(id)
 
 
 func set_state(var_name: String, value: Variant) -> void:
@@ -198,27 +218,51 @@ func render_now() -> void:
 	ctx.animate = animate_appear
 	for form in ctx.forms.values():
 		form["fields"] = {}
-	_queries.sync(_result.get("queryStatements", []), _evaluator, _complete)
-	var root: Variant = _result.get("root")
-	if OpenUIValues.is_element(root):
-		ctx.sync_child(_root_box, _evaluator.evaluate_element(root))
+	var meta: Dictionary = _result.get("meta", {})
+	_queries.sync(_result.get("queryStatements", []), _evaluator, _complete and not meta.get("incomplete", false))
+	var runtime_errors: Array = []
+	var root: Variant = _evaluator.evaluate_root(_result, runtime_errors)
+	if ctx.is_valid_element(root):
+		ctx.sync_child(_root_box, root)
+		_rendered_text = _text
 	else:
-		ctx.sync_children(_root_box, [])
-	var errors: Array = _result.get("meta", {}).get("errors", [])
+		var hold_transient := (not _complete) \
+			and bool(meta.get("incomplete", false)) \
+			and not _result.has("rootExpression") \
+			and _rendered_text != "" \
+			and _text.begins_with(_rendered_text) \
+			and _root_box.get_child_count() > 0
+		if not hold_transient:
+			ctx.sync_children(_root_box, [])
+			_rendered_text = ""
+	var errors: Array = meta.get("errors", []) + runtime_errors
 	_error_label.visible = show_errors and not errors.is_empty()
 	if _error_label.visible:
-		_error_label.text = "\n".join(errors.map(func(e: Dictionary) -> String: return "⚠ " + e.get("message", "")))
+		var lines := PackedStringArray()
+		for e in errors:
+			if e is Dictionary:
+				lines.append("⚠ " + OpenUIValues.display(e.get("message", "")))
+			else:
+				lines.append("⚠ " + OpenUIValues.display(e))
+		_error_label.text = "\n".join(lines)
 	rendered.emit(_result)
 
 
 func _process(delta: float) -> void:
-	for q in _result.get("queryStatements", []):
+	if not _complete:
+		return
+	var queries: Variant = _result.get("queryStatements")
+	if not queries is Array:
+		return
+	for q in queries:
+		if not q is Dictionary or not (q.get("statementId") is String):
+			continue
 		var id: String = q["statementId"]
 		var interval := _queries.refresh_interval(id)
 		if interval <= 0.0:
 			continue
-		_refresh_elapsed[id] = _refresh_elapsed.get(id, 0.0) + delta
-		if _refresh_elapsed[id] >= interval:
+		_refresh_elapsed[id] = float(_refresh_elapsed.get(id, 0.0)) + delta
+		if float(_refresh_elapsed[id]) >= interval:
 			_refresh_elapsed[id] = 0.0
 			_queries.invalidate([id])
 
@@ -230,12 +274,7 @@ func _ctx() -> OpenUIRenderContext:
 		_context.library = library
 		_context.store = store
 		_context.evaluator = _evaluator
-		var reactive := {}
-		for n in library.component_names():
-			var props := library.reactive_props(n)
-			if not props.is_empty():
-				reactive[n] = props
-		_evaluator.reactive_props = reactive
+		_evaluator.bind_library(library)
 	return _context
 
 
@@ -267,33 +306,46 @@ func trigger_action(label: String, plan: Variant, form_name: String = "", valida
 		_emit_event("continue_conversation", {}, label, form_name)
 		return
 	for step in plan["steps"]:
+		if not step is Dictionary:
+			continue
 		match step.get("type"):
 			"continue_conversation":
 				var params := {}
 				if step.has("context"):
 					params["context"] = step["context"]
-				_emit_event("continue_conversation", params, step.get("message", ""), form_name)
+				_emit_event("continue_conversation", params, OpenUIValues.display(step.get("message", "")), form_name)
 			"open_url":
-				_emit_event("open_url", {"url": step.get("url", "")}, "", form_name)
+				_emit_event("open_url", {"url": OpenUIValues.display(step.get("url", ""))}, "", form_name)
 			"set":
+				var target: String = str(step.get("target", ""))
+				if target == "":
+					continue
 				if step.get("valueAST") is Dictionary:
-					store.set_value(step["target"], _evaluator.evaluate(step["valueAST"]))
+					store.set_value(target, _evaluator.evaluate(step["valueAST"]))
 				else:
-					store.set_value(step["target"], step.get("valueAST"))
+					store.set_value(target, step.get("valueAST"))
 			"reset":
-				store.reset(step.get("targets", []))
+				var targets: Variant = step.get("targets")
+				if targets is Array:
+					store.reset(targets)
 			"run":
-				if step.get("refType") == "mutation":
-					var ok: bool = await _run_mutation(step["statementId"])
+				var stmt_id: String = str(step.get("statementId", ""))
+				if stmt_id == "":
+					continue
+				if OpenUIValues.str_is(step.get("refType"), "mutation"):
+					var ok: bool = await _run_mutation(stmt_id)
 					if not ok:
 						return
 				else:
-					_queries.invalidate([step["statementId"]])
+					_queries.invalidate([stmt_id])
 			"custom_action":
-				_emit_event(step.get("name", "custom"), step.get("params", {}), "", form_name)
+				var cparams: Variant = step.get("params")
+				_emit_event(OpenUIValues.display(step.get("name", "custom")), cparams if cparams is Dictionary else {}, "", form_name)
 
 
 func _run_mutation(id: String) -> bool:
+	if not _complete or _result.get("meta", {}).get("incomplete", false):
+		return false
 	for m in _result.get("mutationStatements", []):
 		if m["statementId"] == id:
 			var tool: Variant = _evaluator.evaluate(m["toolAST"]) if m.get("toolAST") is Dictionary else null
@@ -318,7 +370,9 @@ func _emit_event(type: String, params: Dictionary, message: String, form_name: S
 				OS.shell_open(url)
 
 
-## Only plain http and https links are opened.
+static var _http_url := RegEx.create_from_string("(?i)\\Ahttps?://(?:\\[[0-9a-f:]+\\]|[^\\s/?#@:\\\\]+)(?::[0-9]{1,5})?(?:[/?#][^\\s\\\\]*)?\\z")
+
+
+## Only plain http and https links with a host are opened.
 static func is_safe_url(url: String) -> bool:
-	var lower := url.strip_edges().to_lower()
-	return (lower.begins_with("https://") or lower.begins_with("http://")) and not lower.contains(" ") and lower.length() > 8
+	return _http_url.search(url) != null

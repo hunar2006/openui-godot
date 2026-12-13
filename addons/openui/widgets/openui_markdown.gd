@@ -1,17 +1,22 @@
 class_name OpenUIMarkdown
 extends RefCounted
 ## Converts the Markdown subset LLMs write (headings, bold, italics, code,
-## links, lists, quotes, fenced code, rules) to RichTextLabel BBCode.
+## links, lists, tables, quotes, fenced code, rules) to RichTextLabel BBCode.
 
 static var _inline_rules: Array = []
+static var _numbered := RegEx.create_from_string("^(\\d+)[.)] (.*)$")
+static var _divider := RegEx.create_from_string("^:?-{3,}:?$")
 
 
 static func to_bbcode(md: String, heading_sizes: Array = [26, 22, 19, 17, 16, 15]) -> String:
 	var out := PackedStringArray()
 	var in_code := false
 	var code_lines := PackedStringArray()
-	for raw_line in md.split("\n"):
-		var line: String = raw_line
+	var lines := md.split("\n")
+	var at := 0
+	while at < lines.size():
+		var line := lines[at]
+		at += 1
 		if line.strip_edges().begins_with("```"):
 			if in_code:
 				out.append("[code]" + escape("\n".join(code_lines)) + "[/code]")
@@ -25,6 +30,18 @@ static func to_bbcode(md: String, heading_sizes: Array = [26, 22, 19, 17, 16, 15
 		if stripped == "":
 			out.append("")
 			continue
+		if stripped.contains("|") and at < lines.size() and lines[at].contains("|"):
+			var header := _cells(stripped)
+			if _is_divider(lines[at], header.size()):
+				at += 1
+				var table := PackedStringArray(["[table=%d]" % header.size()])
+				_add_row(table, header, header.size(), true)
+				while at < lines.size() and lines[at].contains("|"):
+					_add_row(table, _cells(lines[at]), header.size(), false)
+					at += 1
+				table.append("[/table]")
+				out.append("".join(table))
+				continue
 		if stripped in ["---", "***", "___"]:
 			out.append("[color=#8888]────────────────[/color]")
 			continue
@@ -36,10 +53,13 @@ static func to_bbcode(md: String, heading_sizes: Array = [26, 22, 19, 17, 16, 15
 			continue
 		var indent := line.length() - line.lstrip(" \t").length()
 		var pad := "    ".repeat(indent / 2)
+		if stripped.begins_with("- [ ] ") or stripped.to_lower().begins_with("- [x] "):
+			out.append(pad + "  " + escape(stripped.substr(2, 3)) + " " + inline(stripped.substr(6)))
+			continue
 		if stripped.begins_with("- ") or stripped.begins_with("* ") or stripped.begins_with("+ "):
 			out.append(pad + "  •  " + inline(stripped.substr(2)))
 			continue
-		var num := RegEx.create_from_string("^(\\d+)[.)] (.*)$").search(stripped)
+		var num := _numbered.search(stripped)
 		if num != null:
 			out.append(pad + "  %s.  %s" % [num.get_string(1), inline(num.get_string(2))])
 			continue
@@ -52,6 +72,26 @@ static func to_bbcode(md: String, heading_sizes: Array = [26, 22, 19, 17, 16, 15
 	return "\n".join(out)
 
 
+static func _cells(line: String) -> PackedStringArray:
+	return line.strip_edges().trim_prefix("|").trim_suffix("|").split("|")
+
+
+static func _is_divider(line: String, columns: int) -> bool:
+	var cells := _cells(line)
+	if columns < 1 or columns > 64 or cells.size() != columns:
+		return false
+	for cell in cells:
+		if _divider.search(cell.strip_edges()) == null:
+			return false
+	return true
+
+
+static func _add_row(table: PackedStringArray, cells: PackedStringArray, columns: int, bold: bool) -> void:
+	for i in columns:
+		var text := inline(cells[i].strip_edges()) if i < cells.size() else ""
+		table.append("[cell][b]%s[/b][/cell]" % text if bold else "[cell]%s[/cell]" % text)
+
+
 ## Inline Markdown: `code`, **bold**, *italic*, ~~strike~~, [text](url).
 static func inline(text: String) -> String:
 	var parts := text.split("`")
@@ -60,7 +100,7 @@ static func inline(text: String) -> String:
 		if i % 2 == 1 and i < parts.size() - 1:
 			result += "[code]" + escape(parts[i]) + "[/code]"
 		else:
-			var seg := escape(parts[i] if i % 2 == 0 or i == parts.size() - 1 else parts[i])
+			var seg := escape(parts[i])
 			if i % 2 == 1:
 				seg = "`" + seg
 			result += _emphasis(seg)

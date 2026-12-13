@@ -141,49 +141,39 @@ static func _starts_statement(line: String) -> bool:
 
 
 ## Trims the input, extracts OpenUI code from markdown fences, and removes
-## comments. Matches lang-core's preprocess().
-static func preprocess(input: String) -> String:
-	return strip_comments(strip_fences(input.strip_edges())).strip_edges()
+## comments. Matches lang-core's preprocess(). Passing the same `resume`
+## Dictionary for text that only grows skips the lines that are already done.
+static func preprocess(input: String, resume: Dictionary = {}) -> String:
+	if resume.is_empty():
+		resume["fences"] = {}
+		resume["comments"] = {}
+	var code := strip_fences(input.strip_edges(), resume["fences"])
+	return strip_comments(code, resume["comments"]).strip_edges()
 
 
 ## Pulls code out of ``` fences when the model wrapped its answer in markdown.
-static func strip_fences(input: String) -> String:
+## `resume` keeps the state after the last finished line; pass it again only
+## when `input` extends the previous input.
+static func strip_fences(input: String, resume: Dictionary = {}) -> String:
 	if not input.contains("```"):
 		return input
 	_regexes()
-	var blocks: Array[String] = []
-	var outside: Array[String] = []
-	var body: Variant = null # Array[String] while inside a fence
-	var script := false
-	var scan := {"open": false, "depth": 0}
-	for line in input.split("\n"):
-		var fence: RegExMatch = null if scan["open"] else _fence_line.search(line)
-		if fence == null:
-			if script:
-				continue
-			if body != null:
-				body.append(line)
-			else:
-				outside.append(line)
-			if scan["open"] or scan["depth"] > 0 or body != null or _starts_statement(line):
-				_scan_code(line, scan)
-			continue
-		scan["depth"] = 0
-		var tag := fence.get_string(1)
-		var rest := fence.get_string(2)
-		if body != null:
-			if not script:
-				blocks.append("\n".join(body))
-			body = null
-			script = false
-			continue
-		if rest.contains("```"):
-			continue
-		var code: Variant = _opener_code(tag, rest)
-		script = tag.to_lower() == "openui-js"
-		body = [] if code == null else [code]
-	if body != null and not script:
-		blocks.append("\n".join(body))
+	if resume.is_empty():
+		# "body" is the list of lines inside the open fence, or null outside.
+		resume.merge({"at": 0, "open": false, "depth": 0, "script": false, "body": null, "blocks": [], "outside": []})
+	var at: int = resume["at"]
+	var lines := input.substr(at).split("\n")
+	var last := lines[lines.size() - 1]
+	for i in lines.size() - 1:
+		_read_fenced_line(lines[i], resume)
+	resume["at"] = input.length() - last.length()
+	# The last line may still grow, so it is read into a copy.
+	var state := resume.duplicate(true)
+	_read_fenced_line(last, state)
+	var blocks: Array = state["blocks"]
+	var outside: Array = state["outside"]
+	if state["body"] != null and not state["script"]:
+		blocks.append("\n".join(state["body"]))
 	for b in blocks:
 		if _starts_program(b):
 			return "\n".join(blocks)
@@ -198,6 +188,34 @@ static func strip_fences(input: String) -> String:
 			all_empty = false
 			break
 	return "\n".join(outside) if unfenced or all_empty else "\n".join(blocks)
+
+
+static func _read_fenced_line(line: String, state: Dictionary) -> void:
+	var fence: RegExMatch = null if state["open"] else _fence_line.search(line)
+	if fence == null:
+		if state["script"]:
+			return
+		if state["body"] != null:
+			state["body"].append(line)
+		else:
+			state["outside"].append(line)
+		if state["open"] or state["depth"] > 0 or state["body"] != null or _starts_statement(line):
+			_scan_code(line, state)
+		return
+	state["depth"] = 0
+	var tag := fence.get_string(1)
+	var rest := fence.get_string(2)
+	if state["body"] != null:
+		if not state["script"]:
+			state["blocks"].append("\n".join(state["body"]))
+		state["body"] = null
+		state["script"] = false
+		return
+	if rest.contains("```"):
+		return
+	var code: Variant = _opener_code(tag, rest)
+	state["script"] = tag.to_lower() == "openui-js"
+	state["body"] = [] if code == null else [code]
 
 
 static func _opener_code(tag: String, rest: String) -> Variant:
@@ -232,12 +250,27 @@ static func _starts_program(block: String) -> bool:
 
 
 ## Removes `//` and `#` comments outside of strings. String state carries over
-## lines, exactly like the reference.
-static func strip_comments(input: String) -> String:
-	var in_str := ""
-	var lines := input.split("\n")
+## lines, exactly like the reference. `resume` keeps the result for finished
+## lines and is ignored when `input` no longer starts with them.
+static func strip_comments(input: String, resume: Dictionary = {}) -> String:
+	var done: String = resume.get("input", "")
+	var cleaned: String = resume.get("cleaned", "")
+	var in_str: String = resume.get("in_str", "")
+	if not input.begins_with(done):
+		done = ""
+		cleaned = ""
+		in_str = ""
+	var lines := input.substr(done.length()).split("\n")
+	var last := lines.size() - 1
 	for li in lines.size():
 		var line := lines[li]
+		if li == last:
+			# This line may still grow, so remember everything before it.
+			resume["input"] = input.substr(0, input.length() - line.length())
+			resume["in_str"] = in_str
+			if last > 0:
+				cleaned += "\n".join(lines.slice(0, last)) + "\n"
+			resume["cleaned"] = cleaned
 		var i := 0
 		while i < line.length():
 			var c := line[i]
@@ -257,7 +290,7 @@ static func strip_comments(input: String) -> String:
 				lines[li] = _trim_end(line.substr(0, i))
 				break
 			i += 1
-	return "\n".join(lines)
+	return cleaned + lines[last]
 
 
 static func _trim_end(s: String) -> String:

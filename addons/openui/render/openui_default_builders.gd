@@ -81,13 +81,13 @@ static func register_all(lib: OpenUILibrary) -> void:
 		"MetricIndicatorWithStrikethrough": K.MetricBuilder.new(true),
 		"SnippetCardBlock": K.CardBlockBuilder.new(2),
 		"SnippetCardItem": K.SnippetCardItemBuilder.new(),
-		"OverviewCardBlock": K.CardBlockBuilder.new(2),
+		"OverviewCardBlock": K.CardBlockBuilder.new(3),
 		"OverviewCardItem": K.OverviewCardItemBuilder.new(),
-		"ContextCardBlock": K.CardBlockBuilder.new(2),
+		"ContextCardBlock": K.CardBlockBuilder.new(3),
 		"ContextCardItem": K.ContextCardItemBuilder.new(),
 		"CompositeCardBlock": K.CardBlockBuilder.new(2),
 		"CompositeCardItem": K.CompositeCardItemBuilder.new(),
-		"VisualCardBlock": K.CardBlockBuilder.new(2),
+		"VisualCardBlock": K.CardBlockBuilder.new(3),
 		"VisualCardItem": K.VisualCardItemBuilder.new(),
 	}
 	for type_name in b:

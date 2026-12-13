@@ -34,6 +34,7 @@ var _request: HTTPRequest
 
 func _init() -> void:
 	theme_type_variation = &"OpenUICardSunk"
+	mouse_filter = Control.MOUSE_FILTER_PASS
 	clip_contents = true
 	_texture_rect = TextureRect.new()
 	_texture_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE

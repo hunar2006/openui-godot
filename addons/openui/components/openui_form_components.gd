@@ -9,27 +9,85 @@ const SIZES := {"extra-small": 24, "small": 30, "medium": 36, "large": 44}
 const FONT_SIZES := {"extra-small": 12, "small": 13, "medium": 15, "large": 17}
 
 
-## Registers a field and returns its current value, seeding [param default]
-## the first time so form values include defaults.
+## Registers a field and returns the value to show. The starting value is a
+## literal [code]value[/code] prop, else [param default]. It is only stored
+## once the stream has ended, so half received names and defaults never reach
+## the form, and it follows the program until the user edits the field.
 static func init_field(node: Control, props: Dictionary, ctx: OpenUIRenderContext, default: Variant = null) -> Variant:
 	var field_name := OpenUIComponentBuilder.str_prop(props, "name")
 	var binding: Variant = props.get("value")
 	var form := ctx.current_form()
-	node.set_meta(FIELD_META, {"form": form, "name": field_name, "binding": binding})
 	ctx.register_field(field_name, props.get("rules"), binding)
-	var v: Variant = ctx.field_value(field_name, binding)
-	if v == null and default != null:
-		v = default
-		ctx.set_field_value(form, field_name, OpenUIValues.deep_copy(default), binding)
+	var v: Variant
+	if ctx.is_binding(binding):
+		v = ctx.field_value(field_name, binding)
+		if v == null and default != null:
+			v = default
+			if not ctx.streaming:
+				ctx.set_field_value(form, field_name, OpenUIValues.deep_copy(default), binding)
+	else:
+		v = default if binding == null else binding
+		if field_name != "":
+			v = _follow_initial(ctx.forms[form], field_name, v, ctx.streaming)
+	node.set_meta(FIELD_META, {"form": form, "name": field_name, "binding": binding, "value": v})
 	return v
 
 
-## Writes a value for the field registered on [param node].
-static func commit(node: Control, ctx: OpenUIRenderContext, value: Variant) -> void:
+## The user's value when there is one, else [param initial]. "seeds" keeps the
+## starting values that were stored, to tell them apart from user input.
+static func _follow_initial(form: Dictionary, field_name: String, initial: Variant, streaming: bool) -> Variant:
+	var values: Dictionary = form["values"]
+	if not form.has("seeds"):
+		form["seeds"] = {}
+	var seeds: Dictionary = form["seeds"]
+	if values.has(field_name):
+		var cur: Variant = values[field_name]
+		var untouched: bool = seeds.has(field_name) and typeof(cur) == typeof(seeds[field_name]) and cur == seeds[field_name]
+		if not untouched:
+			return cur
+	if streaming:
+		return initial
+	if initial == null:
+		values.erase(field_name)
+		seeds.erase(field_name)
+	else:
+		values[field_name] = OpenUIValues.deep_copy(initial)
+		seeds[field_name] = OpenUIValues.deep_copy(initial)
+	return initial
+
+
+## Writes a user edit for the field registered on [param node]. Text fields
+## pass [param validate] = false and call [method check] on blur instead.
+static func commit(node: Control, ctx: OpenUIRenderContext, value: Variant, validate: bool = true) -> void:
 	var f: Dictionary = node.get_meta(FIELD_META, {})
 	if f.is_empty() or f["name"] == "":
 		return
+	f["value"] = value
+	if ctx.forms.has(f["form"]) and ctx.forms[f["form"]].has("seeds"):
+		ctx.forms[f["form"]]["seeds"].erase(f["name"])
 	ctx.set_field_value(f["form"], f["name"], value, f["binding"])
+	if validate:
+		check(node, ctx)
+
+
+## Runs the rules of one field inside a Form and shows or clears its error.
+static func check(node: Control, ctx: OpenUIRenderContext) -> void:
+	var f: Dictionary = node.get_meta(FIELD_META, {})
+	if ctx.streaming or f.is_empty() or f["form"] == "" or not ctx.forms.has(f["form"]):
+		return
+	var form: Dictionary = ctx.forms[f["form"]]
+	var field: Dictionary = form["fields"].get(f["name"], {})
+	if field.is_empty() or (field["rules"] as Array).is_empty():
+		return
+	var err := OpenUIFieldRules.validate(ctx.field_value(f["name"], f["binding"], null, f["form"]), field["rules"])
+	if err == form["errors"].get(f["name"], ""):
+		return
+	if err == "":
+		form["errors"].erase(f["name"])
+	else:
+		form["errors"][f["name"]] = err
+	if is_instance_valid(ctx.renderer):
+		ctx.renderer.call("queue_render")
 
 
 ## Elements' props of a list prop, skipping anything still streaming in.
@@ -102,23 +160,26 @@ class FormControlBuilder extends OpenUIComponentBuilder:
 		return box
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		(node.get_node("Label") as Label).text = str_prop(props, "label")
 		var input: Variant = props.get("input")
 		ctx.sync_child(node.get_node("Input"), input)
+		var rules: Variant = input["props"].get("rules") if OpenUIValues.is_element(input) else null
+		var required := OpenUIRenderContext.parse_rules(rules).any(func(rule: Dictionary) -> bool: return rule.type == "required")
+		(node.get_node("Label") as Label).text = str_prop(props, "label") + (" *" if required else "")
 		var hint := node.get_node("Hint") as Label
 		hint.text = str_prop(props, "hint")
-		hint.visible = hint.text != ""
 		var field_name := str_prop(input["props"], "name") if OpenUIValues.is_element(input) else ""
 		var error := node.get_node("Error") as Label
 		error.text = ctx.field_error(field_name) if field_name != "" else ""
 		error.visible = error.text != ""
+		hint.visible = hint.text != "" and not error.visible
 
 
 class InputBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var le := LineEdit.new()
 		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		le.text_changed.connect(func(t: String) -> void: OpenUIFormComponents.commit(le, ctx, t))
+		le.text_changed.connect(func(t: String) -> void: OpenUIFormComponents.commit(le, ctx, t, false))
+		le.focus_exited.connect(func() -> void: OpenUIFormComponents.check(le, ctx))
 		le.text_submitted.connect(func(_t: String) -> void: le.release_focus())
 		return le
 
@@ -140,7 +201,8 @@ class TextAreaBuilder extends OpenUIComponentBuilder:
 		var te := TextEdit.new()
 		te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-		te.text_changed.connect(func() -> void: OpenUIFormComponents.commit(te, ctx, te.text))
+		te.text_changed.connect(func() -> void: OpenUIFormComponents.commit(te, ctx, te.text, false))
+		te.focus_exited.connect(func() -> void: OpenUIFormComponents.check(te, ctx))
 		return te
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
@@ -179,7 +241,7 @@ class SelectBuilder extends OpenUIComponentBuilder:
 		var v: Variant = OpenUIFormComponents.init_field(ob, props, ctx)
 		var index := 0
 		for i in range(1, ob.item_count):
-			if v != null and str(ob.get_item_metadata(i)) == str(v):
+			if v != null and OpenUIValues.display(ob.get_item_metadata(i)) == OpenUIValues.display(v):
 				index = i
 		if ob.selected != index:
 			ob.select(index)
@@ -213,7 +275,10 @@ class DatePickerBuilder extends OpenUIComponentBuilder:
 
 	func _commit(row: Control, ctx: OpenUIRenderContext, range_mode: bool) -> void:
 		if range_mode:
-			OpenUIFormComponents.commit(row, ctx, {"from": (row.get_node("From") as LineEdit).text, "to": (row.get_node("To") as LineEdit).text})
+			var from := (row.get_node("From") as LineEdit).text
+			var to := (row.get_node("To") as LineEdit).text
+			# An empty range is no value, so a required rule catches it.
+			OpenUIFormComponents.commit(row, ctx, null if from == "" and to == "" else {"from": from, "to": to})
 		else:
 			OpenUIFormComponents.commit(row, ctx, (row.get_node("Date") as LineEdit).text)
 
@@ -221,9 +286,10 @@ class DatePickerBuilder extends OpenUIComponentBuilder:
 		var v: Variant = OpenUIFormComponents.init_field(node, props, ctx)
 		if node.has_node("Date"):
 			_set_text(node.get_node("Date") as LineEdit, v)
-		elif v is Dictionary:
-			_set_text(node.get_node("From") as LineEdit, v.get("from"))
-			_set_text(node.get_node("To") as LineEdit, v.get("to"))
+		else:
+			var dates: Dictionary = v if v is Dictionary else {}
+			_set_text(node.get_node("From") as LineEdit, dates.get("from"))
+			_set_text(node.get_node("To") as LineEdit, dates.get("to"))
 
 	func _set_text(le: LineEdit, v: Variant) -> void:
 		var text := "" if v == null else OpenUIValues.display(v)
@@ -232,11 +298,7 @@ class DatePickerBuilder extends OpenUIComponentBuilder:
 
 
 class SliderBuilder extends OpenUIComponentBuilder:
-	func variant_key(props: Dictionary) -> String:
-		var d: Variant = props.get("defaultValue")
-		return "range" if d is Array and d.size() >= 2 else "single"
-
-	func create(props: Dictionary, ctx: OpenUIRenderContext) -> Control:
+	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var box := VBoxContainer.new()
 		box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var head := HBoxContainer.new()
@@ -249,14 +311,14 @@ class SliderBuilder extends OpenUIComponentBuilder:
 		readout.name = "Value"
 		head.add_child(readout)
 		box.add_child(head)
-		var count := 2 if variant_key(props) == "range" else 1
-		for i in count:
-			var s := HSlider.new()
-			s.name = "S%d" % i
-			s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			s.value_changed.connect(func(_v: float) -> void: _commit(box, ctx))
-			box.add_child(s)
+		_add_slider(box, ctx)
 		return box
+
+	func _add_slider(box: Control, ctx: OpenUIRenderContext) -> void:
+		var s := HSlider.new()
+		s.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		s.value_changed.connect(func(_v: float) -> void: _commit(box, ctx))
+		box.add_child(s)
 
 	func _sliders(box: Control) -> Array[HSlider]:
 		var out: Array[HSlider] = []
@@ -282,14 +344,26 @@ class SliderBuilder extends OpenUIComponentBuilder:
 		var hi := maxf(num_prop(props, "max", 100.0), lo)
 		var discrete := str_prop(props, "variant", "continuous") == "discrete"
 		var step := num_prop(props, "step", 1.0 if discrete else (hi - lo) / 100.0)
-		(node.get_node("Head/Label") as Label).text = str_prop(props, "label")
-		var sliders := _sliders(node)
-		var default: Variant = props.get("defaultValue")
-		if not default is Array or (default as Array).is_empty():
-			default = [lo] if sliders.size() == 1 else [lo, hi]
+		(node.get_node("Head/Label") as Label).text = str_prop(props, "label", str_prop(props, "name"))
+		var default := OpenUIFormComponents.values_list(props.get("defaultValue"))
+		if default.is_empty():
+			default = [lo]
+		if OpenUIValues.is_number(props.get("value")):
+			props = props.duplicate()
+			props["value"] = [props["value"]]
 		var v: Variant = OpenUIFormComponents.init_field(node, props, ctx, default)
 		var vals := OpenUIFormComponents.values_list(v)
+		if vals.is_empty():
+			vals = default
 		node.set_meta(&"openui_updating", true)
+		# The value decides between one handle and a range, bound or not.
+		var sliders := _sliders(node)
+		if vals.size() >= 2 and sliders.size() < 2:
+			_add_slider(node, ctx)
+		elif vals.size() < 2 and sliders.size() > 1:
+			node.remove_child(sliders[1])
+			sliders[1].queue_free()
+		sliders = _sliders(node)
 		for i in sliders.size():
 			var s := sliders[i]
 			s.min_value = lo
@@ -325,8 +399,17 @@ class ToggleGroupBuilder extends OpenUIComponentBuilder:
 		for it in items:
 			if it.get("name") != null:
 				defaults[str(it["name"])] = it.get("defaultChecked") == true
+		node.set_meta(&"openui_defaults", defaults)
+		var literal: Variant = props.get("value")
+		if literal is Dictionary and not ctx.is_binding(literal):
+			props = props.duplicate()
+			props["value"] = _with_defaults(node, literal)
 		var v: Variant = OpenUIFormComponents.init_field(node, props, ctx, defaults)
-		var state: Dictionary = v if v is Dictionary else {}
+		var state := _with_defaults(node, v)
+		# Items the stored map lacks (late ones, or a bound map that names only
+		# some) use defaultChecked, and the form sends what is shown.
+		if not ctx.streaming and v is Dictionary and v != state:
+			ctx.set_field_value(ctx.current_form(), str_prop(props, "name"), state, props.get("value"))
 		var box := node.get_node("Items")
 		if OpenUIFormComponents.needs_rebuild(box, items):
 			for it in items:
@@ -338,8 +421,7 @@ class ToggleGroupBuilder extends OpenUIComponentBuilder:
 				toggle.text = OpenUIValues.display(it.get("label", key))
 				toggle.set_meta(&"key", key)
 				toggle.toggled.connect(func(on: bool) -> void:
-					var cur: Variant = OpenUIFormComponents._current(node, ctx)
-					var next: Dictionary = (cur as Dictionary).duplicate() if cur is Dictionary else {}
+					var next := _with_defaults(node, OpenUIFormComponents._current(node, ctx))
 					next[key] = on
 					OpenUIFormComponents.commit(node, ctx, next))
 				row.add_child(toggle)
@@ -350,12 +432,19 @@ class ToggleGroupBuilder extends OpenUIComponentBuilder:
 				box.add_child(row)
 		for row in box.get_children():
 			var t := row.get_node("Toggle") as BaseButton
-			t.set_pressed_no_signal(state.get(t.get_meta(&"key"), false) == true)
+			t.set_pressed_no_signal(OpenUIValues.truthy(state.get(t.get_meta(&"key"))))
+
+	func _with_defaults(node: Control, value: Variant) -> Dictionary:
+		var out: Dictionary = (node.get_meta(&"openui_defaults", {}) as Dictionary).duplicate()
+		if value is Dictionary:
+			out.merge(value, true)
+		return out
 
 
+## The stored value, or the one on screen when nothing is stored yet.
 static func _current(node: Control, ctx: OpenUIRenderContext) -> Variant:
 	var f: Dictionary = node.get_meta(FIELD_META, {})
-	return ctx.field_value(f.get("name", ""), f.get("binding"), null, f.get("form", ""))
+	return ctx.field_value(f.get("name", ""), f.get("binding"), f.get("value"), f.get("form", ""))
 
 
 class RadioGroupBuilder extends OpenUIComponentBuilder:
@@ -389,7 +478,7 @@ class RadioGroupBuilder extends OpenUIComponentBuilder:
 				node.add_child(row)
 		for row in node.get_children():
 			var r := row.get_node("Toggle") as CheckBox
-			r.set_pressed_no_signal(v != null and str(r.get_meta(&"value")) == str(v))
+			r.set_pressed_no_signal(v != null and OpenUIValues.display(OpenUIComponentBuilder.meta(r, &"value")) == OpenUIValues.display(v))
 
 
 ## Chips and OptionCards: single or multiple choice from toggle buttons.
@@ -548,4 +637,19 @@ class IconButtonBuilder extends ButtonBuilder:
 		b.tooltip_text = b.text
 		b.text = OpenUIIcons.glyph(props.get("icon"))
 		b.custom_minimum_size.x = b.custom_minimum_size.y
-		b.set_meta(&"openui_form", "")
+		# Like React, the click sends the form values but never validates.
+		b.set_meta(&"openui_primary", false)
+		_round(b, str_prop(props, "shape") == "circle")
+
+	func _round(b: Button, circle: bool) -> void:
+		if circle:
+			b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+			b.remove_theme_stylebox_override(state)
+			var base := b.get_theme_stylebox(state) as StyleBoxFlat
+			if circle and base != null:
+				var box := base.duplicate() as StyleBoxFlat
+				box.set_corner_radius_all(int(b.custom_minimum_size.y / 2.0))
+				box.content_margin_left = 0.0
+				box.content_margin_right = 0.0
+				b.add_theme_stylebox_override(state, box)
