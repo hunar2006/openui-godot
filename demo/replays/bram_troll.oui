@@ -1,0 +1,5 @@
+root = Card([CardHeader("The bog troll", "Bram taps the scarred board and lowers his voice"), story, stats, signs, buttons])
+story = TextContent("Twelve feet of moss and bad temper. It sleeps under the old ferry landing and wakes hungry when the frogs go quiet.")
+stats = RadarChart(["Strength", "Speed", "Smell", "Patience", "Manners"], [Series("Bog troll", [9, 3, 10, 2, 1]), Series("You", [5, 6, 3, 6, 7])])
+signs = Accordion([AccordionItem("tracks", "How do I find it?", [TextContent("Follow the broken reeds east of the landing. If the air smells like old cabbage, you are close.")]), AccordionItem("blade", "Why does it need a keen edge?", [TextContent("Its hide turns plain iron. Tilda can hone a blade fine enough to part it.")])])
+buttons = Buttons([Button("Show me the jobs", @ToAssistant("Show me the jobs"), "primary")])

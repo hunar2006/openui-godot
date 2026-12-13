@@ -5,7 +5,7 @@ config_version=5
 
 config/name="OpenUI Godot"
 config/description="Native OpenUI Lang renderer for Godot 4: streaming LLM generated UI as real Control nodes."
-run/main_scene="res://demo/chat/chat_demo.tscn"
+run/main_scene="res://demo/market/market_demo.tscn"
 config/features=PackedStringArray("4.3")
 
 [autoload]

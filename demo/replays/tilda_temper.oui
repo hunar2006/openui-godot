@@ -1,0 +1,4 @@
+root = Card([CardHeader("Tempering, the short version", "Tilda wipes her hands on her apron"), steps, heat, buttons])
+steps = Steps([StepsItem("Heat it", "Until it glows the color of a late sunset. Not the early one."), StepsItem("Quench it", "Oil, not water. Water cracks good steel and good tempers."), StepsItem("Draw it back", "Warm it again, gently, until it turns straw yellow. That's the edge."), StepsItem("Hone it", "An hour on the stone. Talk to it if you like, it helps.")])
+heat = LineChart(["Heat", "Quench", "Temper", "Hone"], [Series("Steel heat", [900, 60, 220, 20])], "natural", "Step", "Degrees")
+buttons = Buttons([Button("Back to the forge", @ToAssistant("Show me what you can forge"), "primary")])

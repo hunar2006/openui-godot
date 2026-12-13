@@ -69,9 +69,13 @@ const shot = name => page.screenshot({ path: `build/${name}.png` });
 try {
   await page.goto(`http://127.0.0.1:${demo.address().port}/openui-godot/`);
   assert.equal(await page.evaluate(() => crossOriginIsolated), false);
+  // The market opens on its title screen. The header button walks up to Mira.
+  await page.locator("#mira:not([disabled])").waitFor({ timeout: 45000 });
+  assert.equal(await page.locator("#mira").getAttribute("aria-pressed"), "true");
+  await shot("title");
+  await page.locator("#mira").click();
   await status(/Replay .* Streaming/);
   await status(/Replay .* Ready/);
-  assert.equal(await page.locator("#mira").getAttribute("aria-pressed"), "true");
   const downloads = await page.evaluate(() => performance.getEntriesByType("resource")
     .filter(item => item.name.includes(".wasm")).map(item => [item.name, item.encodedBodySize]));
   assert.equal(downloads.length, 1);

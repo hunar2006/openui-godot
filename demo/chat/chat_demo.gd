@@ -5,7 +5,7 @@ extends Control
 const REPLAY_DIR := "res://demo/replays/"
 const DARK := preload("res://addons/openui/theme/openui_theme_dark.tres")
 const LIGHT := preload("res://addons/openui/theme/openui_theme_light.tres")
-const SHOP_SCENE := "res://demo/shop/shop_demo.tscn"
+const SHOP_SCENE := "res://demo/market/market_demo.tscn"
 
 ## Canned answers for replay mode, matched by keywords in the request.
 const REPLAYS := [

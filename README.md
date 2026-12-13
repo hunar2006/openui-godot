@@ -2,13 +2,15 @@
 
 [![Renderer CI](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml)
 
-**Give a character more than a text box.** Mira can offer a price slider, check her shelves and sell you a potion. The model writes [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax). Godot builds native controls as the answer streams. Your game owns the inventory.
+**Give a character more than a text box.** In the Marsh Market, Mira sells you a lantern from her real shelves, Bram pins a job to your log and Tilda forges your sword, and each of them answers with playable UI instead of a speech bubble. The model writes [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax). Godot builds native controls as the answer streams. Your game owns the gold, the bag and the quests.
 
-**[Play Mira's shop](https://hunar2006.github.io/openui-godot/)** · **[Open the dashboard](https://hunar2006.github.io/openui-godot/#chat)** · [Three minute tour](#demos) · [Coverage](docs/COVERAGE.md) · [Benchmark](#streaming-benchmark) · [Architecture](docs/ARCHITECTURE.md)
+**[Play the Marsh Market](https://hunar2006.github.io/openui-godot/)** · **[Open the dashboard](https://hunar2006.github.io/openui-godot/#chat)** · [Three minute tour](#demos) · [Coverage](docs/COVERAGE.md) · [Benchmark](#streaming-benchmark) · [Architecture](docs/ARCHITECTURE.md)
 
 No install or key needed. The first answer is a local replay. Buy a potion to see the game update, or watch a chart appear while its data is still arriving.
 
 **Install:** Copy `addons/openui` into a Godot 4.3+ project and enable **OpenUI** in Project Settings > Plugins.
+
+![The Marsh Market at night: Mira's Curios, Bram's Notice Board and Tilda's Forge](docs/images/market_street.png)
 
 ![Mira streams a shop interface. Buying an item changes the player's gold and bag.](docs/images/shop_streaming.gif)
 
@@ -116,17 +118,20 @@ Assign any of `addons/openui/theme/openui_theme_dark.tres`, `openui_theme_light.
 
 ## Demos
 
-**In a browser:** [Mira's shop](https://hunar2006.github.io/openui-godot/) opens the game. [Dashboard](https://hunar2006.github.io/openui-godot/#chat) opens the chat and streams a report. GitHub Actions publishes the web export from `main` after the renderer, reference, benchmark and browser checks pass.
+**In a browser:** [The Marsh Market](https://hunar2006.github.io/openui-godot/) opens the game. [Dashboard](https://hunar2006.github.io/openui-godot/#chat) opens the chat and streams a report. GitHub Actions publishes the web export from `main` after the renderer, reference, benchmark and browser checks pass.
 
-**In Godot:** Open this project and press Play. Try **Show me a sales dashboard**, then open Mira's shop from the sidebar.
+**In Godot:** Open this project and press Play to enter the Marsh Market. `demo/chat` has the developer chat, and `demo/shop` is the smallest single shopkeeper example to copy from.
 
-**To try a branch:** Download its `demo` artifact from [Renderer CI](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml), unzip it and run `python -m http.server 8000` beside `index.html`. Open [Mira](http://localhost:8000/) or the [dashboard](http://localhost:8000/#chat).
+**To try a branch:** Download its `demo` artifact from [Renderer CI](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml), unzip it and run `python -m http.server 8000` beside `index.html`. Open [the market](http://localhost:8000/) or the [dashboard](http://localhost:8000/#chat).
 
 **Three minutes to try it**
 
-1. **Buy a potion.** Watch the shelf, gold and bag change together. The local game runs the purchase, even in replay.
-2. **Haggle.** Try 15 gold, then 21. The slider updates Mira's reply. Make each offer to see a refusal and a sale.
-3. **Open Dashboard.** On a wide screen watch the source beside the controls. Ask for a trip, submit an empty form, then fill it in and try again.
+1. **Take a job.** Click Bram and take *Light for the ferry*. The note on his board gets a red pin and the job lands in your log.
+2. **Buy what it needs.** Click Mira, pick the Lantern and buy it. Coins leave your purse and the lantern flies into your bag. Bram now has a mark over his head.
+3. **Hand it in.** Back at Bram's board, hand in the lantern for 40 gold. His lantern post lights up.
+4. **Forge.** Buy an Iron Sword, then ask Tilda to make it keen. That is what the troll bounty wants.
+5. **Haggle.** Ask Mira for a better price. The slider updates her reply before you make the offer.
+6. **Open Dashboard.** On a wide screen watch the source beside the controls. Ask for a trip, submit an empty form, then fill it in and try again.
 
 ![A dashboard builds itself as the answer streams](docs/images/chat_streaming.gif)
 
@@ -136,6 +141,7 @@ Both scenes take `-- --autoplay --shots=DIR` to play a scripted tour and save sc
 
 | | |
 | --- | --- |
+| ![Taking a job from Bram's board](docs/images/market_quest.png) | ![Forging a Keen Sword at Tilda's](docs/images/market_forge.png) |
 | ![Dashboard](docs/images/chat_dashboard.png) | ![Form validation](docs/images/chat_form_validation.png) |
 | ![Itinerary built from form values](docs/images/chat_itinerary.png) | ![Light theme](docs/images/chat_light_theme.png) |
 | ![Buying from Mira](docs/images/shop_buy.png) | ![Haggling with a slider and a Mutation](docs/images/shop_haggle.png) |
@@ -189,7 +195,7 @@ addons/openui/components native builders for every component
 addons/openui/widgets/   chart, markdown, calendar popup, remote image, icons
 addons/openui/net/       OpenUIChatClient (SSE streaming)
 addons/openui/theme/     dark, light and parchment themes
-demo/                    chat and shopkeeper scenes, replay programs
+demo/                    Marsh Market, chat and single shopkeeper scenes, replay programs
 tests/                   fixtures, expected lang-core output, test runner
 tools/                   fixture generators, theme generator, render and check helpers
 ```
