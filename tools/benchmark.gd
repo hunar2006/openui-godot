@@ -13,6 +13,7 @@ const SEED := 7
 const CHECK_EVERY := 25
 
 var _failures := 0
+var _cases: Array[Dictionary] = []
 
 
 func _initialize() -> void:
@@ -41,6 +42,10 @@ func _main() -> void:
 	if not baseline:
 		_check_runaway("[")
 		_check_runaway("1 + ")
+		if OS.get_cmdline_user_args().has("reference"):
+			var file := FileAccess.open("user://benchmark.json", FileAccess.WRITE)
+			file.store_string(JSON.stringify(_cases))
+			print("Reference input: ", file.get_path_absolute())
 	print("ok" if _failures == 0 else "%d failures" % _failures)
 	quit(1 if _failures > 0 else 0)
 
@@ -68,6 +73,7 @@ func _stream(name: String, text: String) -> void:
 	var render_ms: Array[float] = []
 	var total_ms: Array[float] = []
 	var mismatches: Array[int] = []
+	var cuts: Array[int] = []
 	var at := 0
 	while at < text.length():
 		at = mini(at + rng.randi_range(4, 28), text.length())
@@ -83,6 +89,7 @@ func _stream(name: String, text: String) -> void:
 		total_ms.append((t2 - t0) / 1000.0)
 
 		# Everything below is untimed.
+		cuts.append(at)
 		var got := _encode(ui.get_result())
 		digest.update(got.to_utf8_buffer())
 		if complete or parse_ms.size() % CHECK_EVERY == 0:
@@ -95,6 +102,7 @@ func _stream(name: String, text: String) -> void:
 	_print_row("", "render", render_ms)
 	_print_row("", "both", total_ms)
 	var result := ui.get_result()
+	_cases.append({"name": name, "text": text, "cuts": cuts, "final": OpenUICanonical.encode(result).sha256_text()})
 	var meta: Dictionary = result["meta"]
 	var controls := ui.find_children("*", "Control", true, false).size()
 	print("  %d chars, %d chunks, %d statements, %d controls, digest %s" % [

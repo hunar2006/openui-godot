@@ -46,7 +46,7 @@ jobs:
       - run: godot --headless --import
       - name: Measure parse and native control updates
         run: |
-          godot --headless -s tools/benchmark.gd 2>&1 | tee current.log
+          godot --headless -s tools/benchmark.gd -- reference 2>&1 | tee current.log
           grep -x 'ok' current.log
           if grep -E 'SCRIPT ERROR:|^ERROR:' current.log; then exit 1; fi
       - uses: actions/checkout@v6
@@ -62,7 +62,23 @@ jobs:
           godot --headless --path .baseline -s tools/benchmark.gd -- baseline 2>&1 | tee baseline.log
           grep -x 'ok' baseline.log
           diff <(awk '/digest / {print $NF}' baseline.log) <(awk '/digest / {print $NF}' current.log)
-          { echo '```'; grep -E 'benchmark|p50|parse|render|both|digest' current.log baseline.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          if grep -E 'SCRIPT ERROR:|^ERROR:' baseline.log; then exit 1; fi
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Compare the same chunks with lang core
+        env:
+          OPENUI_TELEMETRY_DISABLED: '1'
+          DO_NOT_TRACK: '1'
+        run: |
+          npm install --prefix tools --ignore-scripts --no-audit --no-fund --no-package-lock
+          node tools/benchmark_reference.mjs "$(sed -n 's/^Reference input: //p' current.log)" | tee reference.log
+          {
+            echo '```'
+            grep -E 'benchmark, Godot|p50|parse |render |both |digest ' current.log baseline.log
+            cat reference.log
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
   reference:
     name: Reference packages
