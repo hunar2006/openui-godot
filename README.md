@@ -6,13 +6,11 @@
 
 **[Play the Marsh Market](https://hunar2006.github.io/openui-godot/)** · **[Open the dashboard](https://hunar2006.github.io/openui-godot/#chat)** · [Three minute tour](#demos) · [Coverage](docs/COVERAGE.md) · [Benchmark](#streaming-benchmark) · [Architecture](docs/ARCHITECTURE.md)
 
-No install or key needed. The first answer is a local replay. Buy a potion to see the game update, or watch a chart appear while its data is still arriving.
+No install or key needed. The first answer is a local replay. Take a job, buy what it needs and hand it in to watch the game update, or open the dashboard to see a chart appear while its data is still arriving.
 
 **Install:** Copy `addons/openui` into a Godot 4.3+ project and enable **OpenUI** in Project Settings > Plugins.
 
-![The Marsh Market at night: Mira's Curios, Bram's Notice Board and Tilda's Forge](docs/images/market_street.png)
-
-![Mira streams a shop interface. Buying an item changes the player's gold and bag.](docs/images/shop_streaming.gif)
+![Take Bram's job, buy a lantern from Mira, hand it in: every panel is OpenUI Lang streamed into native Godot controls](docs/images/market_tour.gif)
 
 **Why Godot?** Its free engine already draws a tree of native controls. Each OpenUI component can become a real Godot node, with the same focus, signals and themes as the rest of your game. Pure GDScript. No C# or web view.
 
@@ -26,6 +24,10 @@ No install or key needed. The first answer is a local replay. Buy a potion to se
 - **Swappable themes.** Every component styles itself through `OpenUI*` theme type variations. Three `.tres` presets ship: dark, light and parchment.
 
 ## Install
+
+**Easiest:** download `openui-godot-addon.zip` from the [latest release](https://github.com/hunar2006/openui-godot/releases/latest), unzip it into your project so you get `addons/openui`, and enable **OpenUI** in Project Settings > Plugins.
+
+**From a clone:**
 
 ```sh
 mkdir -p your-project/addons && cp -r openui-godot/addons/openui your-project/addons/
