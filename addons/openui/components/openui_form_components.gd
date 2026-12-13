@@ -160,9 +160,11 @@ class FormControlBuilder extends OpenUIComponentBuilder:
 		return box
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		(node.get_node("Label") as Label).text = str_prop(props, "label")
 		var input: Variant = props.get("input")
 		ctx.sync_child(node.get_node("Input"), input)
+		var rules: Variant = input["props"].get("rules") if OpenUIValues.is_element(input) else null
+		var required := OpenUIRenderContext.parse_rules(rules).any(func(rule: Dictionary) -> bool: return rule.type == "required")
+		(node.get_node("Label") as Label).text = str_prop(props, "label") + (" *" if required else "")
 		var hint := node.get_node("Hint") as Label
 		hint.text = str_prop(props, "hint")
 		var field_name := str_prop(input["props"], "name") if OpenUIValues.is_element(input) else ""

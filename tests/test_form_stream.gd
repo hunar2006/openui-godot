@@ -150,6 +150,7 @@ func _test_rules() -> void:
 	var r := _renderer()
 	_show(r, 'root = Form("f", Buttons([Button("Go")]), [FormControl("Email", Input("email", "", "email", {required: true, email: true}), "Work address"), FormControl("Extras", CheckBoxGroup("extras", [CheckBoxItem("Wax", "", "wax", true)], {required: true}))])')
 	var input := _all(r, "LineEdit")[0] as LineEdit
+	t.check(_has_error(r, "Email *"), "required fields show a visible marker")
 	_type(input, "ada")
 	r.render_now()
 	t.check(not _has_error(r, "valid email"), "no error while typing")

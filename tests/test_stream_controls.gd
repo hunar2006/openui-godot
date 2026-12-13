@@ -12,9 +12,11 @@ func run(runner: Object) -> void:
 	tree = runner as SceneTree
 	OpenUIRemoteImage.allow_network = false
 	_test_stream_table_identity_and_paging()
+	_test_completed_table_updates()
 	_test_stream_editable_table_identity_and_edits()
 	_test_stream_cards_and_each_identity()
 	_test_stream_chart_identity_and_height()
+	_test_chart_data()
 	_test_dynamic_root_and_clear_reuse()
 	_test_malformed_data_regressions()
 
@@ -96,6 +98,25 @@ func _test_stream_table_identity_and_paging() -> void:
 	next_btn.pressed.emit()
 	r.render_now()
 	t.check(_find(r, "Label", "2 / 3") != null and _find(grid, "Label", "Item 11") != null, "paging advances to page 2 and shows row 11")
+	_done(r)
+
+
+func _test_completed_table_updates() -> void:
+	var r := _renderer()
+	var source := 'root = Stack([table, notes])\ntable = Table([Col("Item", rows)])\nrows = [1,2,3,4,5,6,7,8,9,10,"Old"]\nnotes = TextContent("Still'
+	r.set_text(source)
+	r.render_now()
+	var grid := _find(r, "GridContainer") as GridContainer
+	var cell := grid.get_child(1)
+	(r.find_child("Next", true, false) as Button).pressed.emit()
+	r.render_now()
+	t.check(_has_text(grid, "Old"), "changing page updates a finished table during the stream")
+	r.append_text(" streaming")
+	r.render_now()
+	t.check(grid.get_child(1) == cell and _has_text(grid, "Old"), "unrelated text leaves the page and cells in place")
+	r.append_text('")\nrows = [1,2,3,4,5,6,7,8,9,10,"New"]', true)
+	r.render_now()
+	t.check(_has_text(grid, "New") and not _has_text(grid, "Old"), "rewriting a dependency refreshes the visible page")
 	_done(r)
 
 
@@ -240,6 +261,26 @@ func _test_stream_chart_identity_and_height() -> void:
 	r.set_text('root = BarChart(["A", "B"], [Series("S", [10, 20])], "grouped")', true)
 	r.render_now()
 	t.check(sized_chart.custom_minimum_size.y == 220.0, "chart height resets to default when height prop is removed")
+	_done(r)
+
+
+func _test_chart_data() -> void:
+	var r := _renderer()
+	r.set_text('root = LineChart(["Jan", "Feb", "Mar"], [Series("Views", [2, null, 0])])', true)
+	r.render_now()
+	var chart := _find(r, "OpenUIChart") as OpenUIChart
+	chart.size = Vector2(420, 240)
+	t.check(chart.get_tooltip(Vector2(220, 100)).contains("Views: No data"), "missing observations are not zero")
+	t.check(chart.get_tooltip(Vector2(340, 100)).contains("Views: 0"), "a real zero stays visible")
+	r.set_text('data = Query("share", {}, [{category: "Mobile", value: 62}, {category: "Desktop", value: 38}])\nroot = PieChart(data, [])', true)
+	r.render_now()
+	chart = _find(r, "OpenUIChart") as OpenUIChart
+	t.check(chart.labels == PackedStringArray(["Mobile", "Desktop"]) and chart.values == [62.0, 38.0],
+			"pie charts accept slices from query defaults")
+	r.set_text('root = ScatterChart([ScatterSeries("Orders", [Point($x, $y)])])\n$x = "4.5"\n$y = "10"', true)
+	r.render_now()
+	chart = _find(r, "OpenUIChart") as OpenUIChart
+	t.check(chart.datasets[0].points == [Vector3(4.5, 10, 0)], "scatter charts accept numeric text from state")
 	_done(r)
 
 

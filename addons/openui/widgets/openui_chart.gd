@@ -443,18 +443,22 @@ func _draw_cartesian(rect: Rect2) -> void:
 		var vals := _series_values(series[si])
 		var pts := PackedVector2Array()
 		for i in mini(n, vals.size()):
+			if vals[i] == null:
+				_draw_segment(pts, zero_y, _color(si))
+				pts.clear()
+				continue
 			pts.append(Vector2(plot.position.x + slot * (i + 0.5), to_y.call(_num(vals[i]))))
-		if pts.size() < 1:
-			continue
+		_draw_segment(pts, zero_y, _color(si))
+
+
+func _draw_segment(pts: PackedVector2Array, zero_y: float, color: Color) -> void:
+	if pts.size() >= 2:
 		var path := _shape_line(pts)
-		if kind == Kind.AREA and path.size() >= 2 and _progress > 0.001:
-			var fill := _color(si)
-			fill.a = 0.22
-			_draw_area_fill(path, zero_y, fill)
-		if path.size() >= 2:
-			draw_polyline(path, _color(si), 2.5, true)
-		for p in pts:
-			draw_circle(p, 3.0, _color(si))
+		if kind == Kind.AREA and _progress > 0.001:
+			_draw_area_fill(path, zero_y, Color(color, 0.22))
+		draw_polyline(path, color, 2.5, true)
+	for p in pts:
+		draw_circle(p, 3.0, color)
 
 
 func _draw_area_fill(path: PackedVector2Array, zero_y: float, fill: Color) -> void:
@@ -728,6 +732,16 @@ func _draw_scatter(rect: Rect2) -> void:
 			draw_circle(pos, r, c)
 
 
+func _category_tooltip(index: int) -> String:
+	var lines := PackedStringArray([labels[index]])
+	for s in series:
+		var vals := _series_values(s)
+		if index < vals.size():
+			var value := "No data" if vals[index] == null else OpenUIValues.display(vals[index])
+			lines.append("%s: %s" % [OpenUIValues.display(s.get("name", "")), value])
+	return "\n".join(lines)
+
+
 func _get_tooltip(at_position: Vector2) -> String:
 	match kind:
 		Kind.BAR, Kind.LINE, Kind.AREA:
@@ -736,13 +750,7 @@ func _get_tooltip(at_position: Vector2) -> String:
 			if labels.is_empty() or plot.size.x <= 0.0 or plot.size.y <= 0.0 or not plot.has_point(at_position):
 				return ""
 			var i := clampi(int((at_position.x - plot.position.x) / (plot.size.x / labels.size())), 0, labels.size() - 1)
-			var lines := PackedStringArray([labels[i]])
-			for s in series:
-				var vals := _series_values(s)
-				if i < vals.size():
-					var sname := OpenUIValues.display(s.get("name", "")) if s is Dictionary else ""
-					lines.append("%s: %s" % [sname, OpenUIValues.display(vals[i])])
-			return "\n".join(lines)
+			return _category_tooltip(i)
 		Kind.HORIZONTAL_BAR:
 			var lh := _draw_legend_height()
 			var fs := _font_size()
@@ -752,13 +760,7 @@ func _get_tooltip(at_position: Vector2) -> String:
 			if labels.is_empty() or plot.size.x <= 0.0 or plot.size.y <= 0.0 or not plot.has_point(at_position):
 				return ""
 			var i := clampi(int((at_position.y - plot.position.y) / (plot.size.y / labels.size())), 0, labels.size() - 1)
-			var lines := PackedStringArray([labels[i]])
-			for s in series:
-				var vals := _series_values(s)
-				if i < vals.size():
-					var sname := OpenUIValues.display(s.get("name", "")) if s is Dictionary else ""
-					lines.append("%s: %s" % [sname, OpenUIValues.display(vals[i])])
-			return "\n".join(lines)
+			return _category_tooltip(i)
 		Kind.PIE, Kind.RADIAL, Kind.STACKED_BAR:
 			var lines := PackedStringArray()
 			for i in mini(labels.size(), values.size()):

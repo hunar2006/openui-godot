@@ -64,6 +64,12 @@ class TableBuilder extends OpenUIComponentBuilder:
 		return "i:%d" % fallback_idx
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
+		# A finished statement shares immutable props across chunks. Only skip
+		# scalar pages: nested controls still need form registration and updates.
+		var requested_page := int(node.get_meta(&"page", 0))
+		if is_same(meta(node, &"openui_static_table"), props) and requested_page == node.get_meta(&"openui_static_page", 0):
+			return
+		var static_page: bool = ctx.current.get("hasDynamicProps", true) == false
 		var cols: Array[Dictionary] = []
 		var col_occ := {}
 		for c in array_prop(props, "columns"):
@@ -89,7 +95,7 @@ class TableBuilder extends OpenUIComponentBuilder:
 		for c in cols:
 			rows = maxi(rows, (c["data"] as Array).size())
 		var pages := maxi(1, ceili(rows / float(OpenUIDataComponents.PAGE_SIZE)))
-		var page := clampi(int(node.get_meta(&"page", 0)), 0, pages - 1)
+		var page := clampi(requested_page, 0, pages - 1)
 		node.set_meta(&"page", page)
 		var start := page * OpenUIDataComponents.PAGE_SIZE
 		var visible_rows := clampi(rows - start, 0, OpenUIDataComponents.PAGE_SIZE)
@@ -139,6 +145,8 @@ class TableBuilder extends OpenUIComponentBuilder:
 					var col_data: Array = col_info["data"]
 					var row_idx := start + r - 1
 					var value: Variant = col_info["label"] if header else (col_data[row_idx] if row_idx < col_data.size() else "")
+					if value is Array or value is Dictionary:
+						static_page = false
 					_set_cell(cell, value, header, col_info["type"] == "number", ctx)
 					if cell.get_index() != idx:
 						grid.move_child(cell, idx)
@@ -151,6 +159,11 @@ class TableBuilder extends OpenUIComponentBuilder:
 			page_label.text = page_text
 		(pager.get_node("Prev") as Button).disabled = page == 0
 		(pager.get_node("Next") as Button).disabled = page >= pages - 1
+		if static_page:
+			node.set_meta(&"openui_static_table", props)
+			node.set_meta(&"openui_static_page", page)
+		elif node.has_meta(&"openui_static_table"):
+			node.remove_meta(&"openui_static_table")
 
 	func _make_cell() -> PanelContainer:
 		var cell := PanelContainer.new()
@@ -252,7 +265,7 @@ class EditableTableBuilder extends OpenUIComponentBuilder:
 						vals.append("")
 					vals[ci] = prev_vals[ci]
 			if not rows_changed and r < prev_rows.size():
-				if merged_row != prev_rows[r]:
+				if not (prev_rows[r] is Dictionary) or merged_row != prev_rows[r]:
 					rows_changed = true
 			rows.append(merged_row)
 		if rows_changed:
@@ -450,6 +463,9 @@ class ChartBuilder extends OpenUIComponentBuilder:
 				var slice_labels: Array = []
 				var has_slice_labels := false
 				var raw_values := array_prop(props, "values")
+				# A query may supply complete slices instead of parallel arrays.
+				if not labels.is_empty() and labels[0] is Dictionary:
+					raw_values = labels
 				for i in raw_values.size():
 					var v: Variant = raw_values[i]
 					if OpenUIValues.is_element(v) and v.get("props") is Dictionary:
@@ -484,15 +500,11 @@ class ChartBuilder extends OpenUIComponentBuilder:
 								pp = p["props"]
 							elif p is Dictionary:
 								pp = p
-							var x_val: Variant = pp.get("x")
-							var y_val: Variant = pp.get("y")
-							if OpenUIValues.is_number(x_val) and OpenUIValues.is_number(y_val):
-								var xf := float(x_val)
-								var yf := float(y_val)
-								var z_val: Variant = pp.get("z")
-								var zf := float(z_val) if OpenUIValues.is_number(z_val) and is_finite(float(z_val)) else 0.0
-								if is_finite(xf) and is_finite(yf):
-									pts.append(Vector3(xf, yf, zf))
+							var x := num_prop(pp, "x", NAN)
+							var y := num_prop(pp, "y", NAN)
+							var z := num_prop(pp, "z")
+							if is_finite(x) and is_finite(y):
+								pts.append(Vector3(x, y, z if is_finite(z) else 0.0))
 					datasets.append({"name": str_prop(dp, "name"), "points": pts})
 				chart.set_data([], [], [], datasets)
 			_:
