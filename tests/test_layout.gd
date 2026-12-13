@@ -19,12 +19,14 @@ func run(runner: Object) -> void:
 	await _test_modal_scroll_and_dismiss()
 
 
-func _renderer() -> OpenUIRenderer:
+func _renderer(viewport: Viewport = null) -> OpenUIRenderer:
 	var r := OpenUIRenderer.new()
 	r.size = Vector2(900, 700)
 	r.animate_appear = false
 	r.open_urls = false
-	tree.root.add_child(r)
+	if viewport == null:
+		viewport = tree.root
+	viewport.add_child(r)
 	return r
 
 
@@ -175,18 +177,32 @@ func _test_steps_item_links() -> void:
 
 
 func _click(control: Control) -> void:
+	var viewport := control.get_viewport()
 	var center := control.get_global_rect().get_center()
+	var motion := InputEventMouseMotion.new()
+	motion.position = center
+	motion.global_position = center
+	viewport.push_input(motion, true)
+	if control is BaseButton:
+		t.check(control.is_hovered(), "the simulated pointer reaches the footer button")
 	for pressed in [true, false]:
 		var event := InputEventMouseButton.new()
 		event.position = center
 		event.global_position = center
 		event.button_index = MOUSE_BUTTON_LEFT
 		event.pressed = pressed
-		tree.root.push_input(event, true)
+		viewport.push_input(event, true)
 
 
 func _test_card_activation() -> void:
-	var r := _renderer()
+	# A standalone viewport computes hover from injected coordinates rather
+	# than the desktop cursor. Godot 4.5 checks hover on button down.
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(900, 700)
+	tree.root.add_child(viewport)
+	if viewport.has_method("notify_mouse_entered"):
+		viewport.call("notify_mouse_entered")
+	var r := _renderer(viewport)
 	var messages: Array = []
 	r.assistant_message.connect(func(message: String, context: Variant, _form: Variant) -> void:
 		messages.append([message, context]))
@@ -210,7 +226,7 @@ func _test_card_activation() -> void:
 	var accept := InputEventAction.new()
 	accept.action = &"ui_accept"
 	accept.pressed = true
-	tree.root.push_input(accept, true)
+	viewport.push_input(accept, true)
 	t.check(messages.size() == 2 and messages[1] == messages[0], "keyboard activation sends the same card context once")
 
 	messages.clear()
@@ -227,7 +243,7 @@ func _test_card_activation() -> void:
 	messages.clear()
 	_click(_find(r, "Button", "Book") as Control)
 	t.check(messages == [["Book", null]], "a footer button does not also activate the card", str(messages))
-	_done(r)
+	viewport.free()
 
 
 func _test_carousel_nav() -> void:
