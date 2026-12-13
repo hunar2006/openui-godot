@@ -13,6 +13,16 @@ static func apply_flex(box: Container, props: Dictionary, ctx: OpenUIRenderConte
 	var row := OpenUIComponentBuilder.str_prop(props, "direction", "column") == "row"
 	var justify := OpenUIComponentBuilder.str_prop(props, "justify", "start")
 	var align := OpenUIComponentBuilder.str_prop(props, "align", "")
+	if box is FlowContainer and justify == "between" and ctx.current.get("typeName") == "Stack":
+		justify = "start"
+	var distributed := justify in ["between", "around", "evenly"]
+	if distributed or box.has_meta(&"openui_distribution"):
+		var mode := justify if distributed else ""
+		if not box.has_meta(&"openui_distribution"):
+			box.sort_children.connect(_distribute.bind(box))
+		if box.get_meta(&"openui_distribution", "") != mode:
+			box.set_meta(&"openui_distribution", mode)
+			box.queue_sort()
 	var alignment: int = {"center": 1, "end": 2}.get(justify, 0)
 	if box is FlowContainer:
 		box.add_theme_constant_override("h_separation", gap)
@@ -31,12 +41,7 @@ static func apply_flex(box: Container, props: Dictionary, ctx: OpenUIRenderConte
 		var c := kids[i]
 		var compact: bool = c.get_meta(COMPACT_META, false)
 		var main := Control.SIZE_FILL
-		if justify in ["between", "around", "evenly"]:
-			var pos := Control.SIZE_SHRINK_CENTER
-			if justify == "between":
-				pos = Control.SIZE_SHRINK_BEGIN if i == 0 else (Control.SIZE_SHRINK_END if i == kids.size() - 1 else Control.SIZE_SHRINK_CENTER)
-			main = Control.SIZE_EXPAND | pos
-		elif row and not compact:
+		if row and not compact and (not distributed or c is RichTextLabel or c.theme_type_variation in CardBuilder.VARIANTS.values()):
 			main = Control.SIZE_EXPAND_FILL
 		var cross_flag := cross
 		if cross_flag < 0:
@@ -47,6 +52,40 @@ static func apply_flex(box: Container, props: Dictionary, ctx: OpenUIRenderConte
 		else:
 			c.size_flags_vertical = main
 			c.size_flags_horizontal = cross_flag
+
+
+## Godot can expand equal slots but CSS distributes the remaining space
+## between edges. Let the native container size its children before moving them.
+static func _distribute(box: Container) -> void:
+	var mode: String = box.get_meta(&"openui_distribution", "")
+	if mode == "":
+		return
+	var axis := 1 if box is VBoxContainer else 0
+	var rtl := axis == 0 and box.is_layout_rtl()
+	var gap := box.get_theme_constant("h_separation" if box is FlowContainer else "separation")
+	var line: Array[Control] = []
+	var used := 0.0
+	for c in box.get_children():
+		if not (c is Control and c.visible and c.has_meta(OpenUIRenderContext.KEY_META)):
+			continue
+		if box is FlowContainer and not line.is_empty() and used + gap + c.size.x > box.size.x:
+			_place_line(line, mode, axis, gap, box.size.x, used, rtl)
+			line.clear()
+			used = 0.0
+		used += c.size[axis] + (gap if not line.is_empty() else 0)
+		line.append(c)
+	if not line.is_empty():
+		_place_line(line, mode, axis, gap, box.size[axis], used, rtl)
+
+
+static func _place_line(line: Array[Control], mode: String, axis: int, gap: int, span: float, used: float, rtl: bool) -> void:
+	var edge := 0.0 if mode == "between" else (0.5 if mode == "around" else 1.0)
+	var extra := maxf(0.0, span - used) / maxf(1.0, line.size() - 1 + 2 * edge)
+	var offset := extra * edge
+	for child in line:
+		var length := child.size[axis]
+		child.position[axis] = roundf(span - offset - length if rtl else offset)
+		offset += length + gap + extra
 
 
 static func make_flex(props: Dictionary) -> Container:
@@ -145,13 +184,16 @@ class TabsBuilder extends OpenUIComponentBuilder:
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var tabs := node as TabContainer
 		tabs.set_meta(&"openui_syncing", true)
-		ctx.sync_children(tabs, props.get("items"))
+		var selected := tabs.get_current_tab_control() if tabs.get_tab_count() > 0 else null
+		ctx.sync_children(tabs, props.get("items"), "value")
 		var tab_items: Array[Control] = []
 		for i in tabs.get_tab_count():
 			var tab := tabs.get_tab_control(i)
 			tab_items.append(tab)
 			var title: String = str(tab.get_meta(&"openui_title", ""))
 			tabs.set_tab_title(i, title if title != "" else "Tab %d" % (i + 1))
+		if selected != null and selected.get_parent() == tabs and tabs.get_current_tab_control() != selected:
+			tabs.current_tab = tabs.get_tab_idx_from_control(selected)
 		if ctx.streaming and not bool(tabs.get_meta(&"openui_user", false)):
 			var target := OpenUILayoutComponents.stream_target_index(tab_items)
 			if target >= 0 and target < tabs.get_tab_count() and tabs.current_tab != target:

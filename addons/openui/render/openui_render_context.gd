@@ -31,7 +31,8 @@ var _fallback := OpenUIFallbackBuilder.new()
 ## [param items] (elements, strings or numbers). Existing nodes are reused by
 ## component id, new ones are created (with an appear tween) and nodes for
 ## items that went away are freed.
-func sync_children(container: Node, items: Variant) -> void:
+## [param key_prop] identifies items that have a semantic id, e.g. a tab value.
+func sync_children(container: Node, items: Variant, key_prop := "") -> void:
 	if container == null:
 		return
 	var list: Array = []
@@ -56,7 +57,7 @@ func sync_children(container: Node, items: Variant) -> void:
 	var used := {}
 	var entries: Array[Dictionary] = []
 	for item in list:
-		var key := _key_for(item, occ, used)
+		var key := _key_for(item, occ, used, key_prop)
 		var type_key := _type_key(item)
 		entries.append({"item": item, "key": key, "type_key": type_key, "replaced": false})
 	for k in existing.keys():
@@ -121,13 +122,22 @@ func _flatten(items: Variant, out: Array, depth: int = 0) -> void:
 		out.append(items)
 
 
-func _key_for(item: Variant, occ: Dictionary, used: Dictionary) -> String:
+func _key_for(item: Variant, occ: Dictionary, used: Dictionary, key_prop: String) -> String:
 	var base := "t"
 	if is_valid_element(item):
 		var cid: Variant = item.get("componentId")
 		var sid: Variant = item.get("statementId")
-		if cid is String and cid != "":
+		var id: Variant = _element_props(item).get(key_prop) if key_prop != "" else null
+		if id is String and id != "":
+			base = "p:" + id
+		elif cid is String and cid != "":
 			base = "c:" + cid
+			# Inline ids are numbered across the whole statement. The offset
+			# within a moved tab stays stable even when that number changes.
+			var parent_id: Variant = current.get("componentId")
+			if parent_id is String and parent_id.contains(".") and cid.contains(".") \
+					and cid.get_slice(".", 0) == parent_id.get_slice(".", 0):
+				base = "i:" + str(int(cid.get_slice(".", 1)) - int(parent_id.get_slice(".", 1)))
 		elif sid is String and sid != "":
 			base = "s:" + sid
 		else:
@@ -266,18 +276,28 @@ func _form(form_name: String) -> Dictionary:
 
 ## Called by input builders on every update. [param binding] is the field's
 ## value prop, so a bound field reads its value from the store.
-func register_field(field_name: String, rules: Variant, binding: Variant = null) -> void:
+func register_field(field_name: String, rules: Variant, binding: Variant = null, default: Variant = null) -> void:
 	if field_name == "":
 		return
 	var form := _form(current_form())
 	form["fields"][field_name] = {"rules": parse_rules(rules), "binding": binding}
+	if default is Dictionary and is_binding(binding):
+		form["fields"][field_name]["item_defaults"] = default
 
 
 ## The current value of a field: its $binding, else the value the user set.
 func field_value(field_name: String, binding: Variant = null, fallback: Variant = null, form_name: Variant = null) -> Variant:
 	var form := _form(current_form() if form_name == null else str(form_name))
 	if is_binding(binding):
-		return read(binding, fallback)
+		var value: Variant = read(binding, fallback)
+		var defaults: Variant = form["fields"].get(field_name, {}).get("item_defaults")
+		if value is Dictionary and defaults is Dictionary:
+			var result: Dictionary = defaults.duplicate()
+			for key in result:
+				if value.get(key) != null:
+					result[key] = value[key]
+			return result
+		return value
 	return form["values"].get(field_name, binding if binding != null else fallback)
 
 

@@ -214,14 +214,19 @@ class CalloutBuilder extends OpenUIComponentBuilder:
 
 
 class ImageBuilder extends OpenUIComponentBuilder:
-	var height := 200.0
+	var block: bool
 
-	func _init(p_height := 200.0) -> void:
-		height = p_height
+	func _init(is_block := false) -> void:
+		block = is_block
 
 	func create(_props: Dictionary, _ctx: OpenUIRenderContext) -> Control:
 		var img := OpenUIRemoteImage.new()
-		img.custom_minimum_size = Vector2(0, height)
+		if block:
+			img.custom_minimum_size.y = 240
+			img.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		else:
+			# Reserve the same space during loading and after the texture arrives.
+			img.resized.connect(func() -> void: img.custom_minimum_size.y = roundf(img.size.x * 2.0 / 3.0))
 		img.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		return img
 
@@ -230,55 +235,137 @@ class ImageBuilder extends OpenUIComponentBuilder:
 		img.alt = str_prop(props, "alt")
 		img.url = str_prop(props, "src")
 		img.tooltip_text = img.alt
+		img.visible = not block or img.url != ""
 
 
 class ImageGalleryBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", ctx.gap("s"))
-		flow.add_theme_constant_override("v_separation", ctx.gap("s"))
-		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		return flow
+		return Gallery.new(ctx.gap("s"))
 
 	func update(node: Control, props: Dictionary, _ctx: OpenUIRenderContext) -> void:
-		var images := array_prop(props, "images").filter(func(i: Variant) -> bool: return i is Dictionary)
-		while node.get_child_count() > images.size():
-			var last := node.get_child(node.get_child_count() - 1)
-			node.remove_child(last)
-			last.queue_free()
-		for i in images.size():
-			var img: OpenUIRemoteImage
-			if i < node.get_child_count():
-				img = node.get_child(i) as OpenUIRemoteImage
-			else:
-				img = OpenUIRemoteImage.new()
-				img.custom_minimum_size = Vector2(160, 120)
-				img.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-				img.gui_input.connect(_on_thumb_input.bind(img))
-				node.add_child(img)
-			var data: Dictionary = images[i]
-			img.alt = str(data.get("alt", "")) if data.get("alt") != null else ""
-			img.url = str(data.get("src", "")) if data.get("src") != null else ""
-			var details: Variant = data.get("details")
-			img.tooltip_text = img.alt + ("\n" + str(details) if details != null else "")
+		(node as Gallery).set_images(array_prop(props, "images").filter(func(i: Variant) -> bool: return i is Dictionary))
 
-	func _on_thumb_input(event: InputEvent, img: OpenUIRemoteImage) -> void:
-		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-			var popup := PopupPanel.new()
-			var box := VBoxContainer.new()
-			var big := OpenUIRemoteImage.new()
-			big.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			big.custom_minimum_size = Vector2(640, 420)
-			big.alt = img.alt
-			big.url = img.url
-			box.add_child(big)
-			var caption := OpenUIContentComponents.make_label(&"OpenUIMuted")
-			caption.text = img.tooltip_text
-			box.add_child(caption)
-			popup.add_child(box)
-			popup.popup_hide.connect(popup.queue_free)
-			img.add_child(popup)
-			popup.popup_centered()
+
+class Gallery extends VBoxContainer:
+	const PREVIEW_LIMIT := 5
+	var images: Array = []
+	var selected := 0
+	var preview := GridContainer.new()
+	var show_all := Button.new()
+	var popup: PopupPanel
+	var photo: OpenUIRemoteImage
+	var caption: Label
+	var previous: Button
+	var next: Button
+	var strip: HBoxContainer
+
+	func _init(gap: int) -> void:
+		preview.add_theme_constant_override("h_separation", gap)
+		preview.add_theme_constant_override("v_separation", gap)
+		add_child(preview)
+		show_all.text = "Show All"
+		show_all.size_flags_horizontal = Control.SIZE_SHRINK_END
+		show_all.pressed.connect(func() -> void: _open(selected))
+		add_child(show_all)
+
+	func set_images(items: Array) -> void:
+		images = items
+		visible = not images.is_empty()
+		show_all.visible = images.size() > PREVIEW_LIMIT
+		preview.columns = 2 if images.size() == 4 else clampi(images.size(), 1, 3)
+		_sync_thumbs(preview, mini(images.size(), PREVIEW_LIMIT))
+		if images.is_empty():
+			selected = 0
+			if popup != null:
+				popup.hide()
+		elif popup != null and popup.visible:
+			_sync_thumbs(strip, images.size())
+			_select(selected)
+
+	func _load_image(img: OpenUIRemoteImage, index: int) -> void:
+		var item: Dictionary = images[index]
+		img.alt = OpenUIComponentBuilder.str_prop(item, "alt")
+		if img.alt.is_empty():
+			img.alt = "Gallery image %d" % (index + 1)
+		img.url = OpenUIComponentBuilder.str_prop(item, "src")
+		var details := OpenUIComponentBuilder.str_prop(item, "details")
+		img.tooltip_text = img.alt + ("\n" + details if details != "" else "")
+
+	func _sync_thumbs(parent: Container, count: int) -> void:
+		while parent.get_child_count() > count:
+			var last := parent.get_child(-1)
+			parent.remove_child(last)
+			last.queue_free()
+		for i in count:
+			if i == parent.get_child_count():
+				var btn := Button.new()
+				btn.custom_minimum_size = Vector2(0, 120) if parent == preview else Vector2(80, 60)
+				btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+				btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+				btn.pressed.connect(_open.bind(i) if parent == preview else _select.bind(i))
+				parent.add_child(btn)
+				var img := OpenUIRemoteImage.new()
+				img.mouse_filter = Control.MOUSE_FILTER_IGNORE
+				btn.add_child(img)
+				img.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+			var thumb := parent.get_child(i) as Button
+			var image := thumb.get_child(0) as OpenUIRemoteImage
+			_load_image(image, i)
+			thumb.tooltip_text = image.tooltip_text
+
+	func _open(index: int) -> void:
+		if images.is_empty():
+			return
+		if popup == null:
+			_build_popup()
+		_sync_thumbs(strip, images.size())
+		_select(index)
+		popup.popup_centered(Vector2i((get_viewport_rect().size * 0.9).min(Vector2(800, 600))))
+
+	func _build_popup() -> void:
+		popup = PopupPanel.new()
+		add_child(popup)
+		var box := VBoxContainer.new()
+		popup.add_child(box)
+		photo = OpenUIRemoteImage.new()
+		photo.name = "Photo"
+		photo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		photo.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.add_child(photo)
+		caption = OpenUIContentComponents.make_label(&"OpenUIMuted")
+		caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(caption)
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size.y = 76
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		strip = HBoxContainer.new()
+		scroll.add_child(strip)
+		box.add_child(scroll)
+		var bar := HBoxContainer.new()
+		bar.alignment = BoxContainer.ALIGNMENT_CENTER
+		box.add_child(bar)
+		for label in ["Previous", "Next", "Close"]:
+			var button := Button.new()
+			button.name = label
+			button.text = label
+			bar.add_child(button)
+		previous = bar.get_node("Previous")
+		next = bar.get_node("Next")
+		previous.pressed.connect(func() -> void: _select(selected - 1))
+		next.pressed.connect(func() -> void: _select(selected + 1))
+		(bar.get_node("Close") as Button).pressed.connect(popup.hide)
+
+	func _select(index: int) -> void:
+		if images.is_empty():
+			return
+		selected = clampi(index, 0, images.size() - 1)
+		_load_image(photo, selected)
+		caption.text = "%d / %d   %s" % [selected + 1, images.size(), photo.tooltip_text]
+		previous.disabled = selected == 0
+		next.disabled = selected == images.size() - 1
+		for i in strip.get_child_count():
+			(strip.get_child(i) as Control).modulate.a = 1.0 if i == selected else 0.6
+		(strip.get_parent() as ScrollContainer).ensure_control_visible(strip.get_child(selected))
 
 
 class CodeBlockBuilder extends OpenUIComponentBuilder:
@@ -486,10 +573,19 @@ class ListBlockBuilder extends OpenUIComponentBuilder:
 				n += 1
 				var number := c.get_node("Row/Number") as Label
 				number.text = str(n)
-				var has_image: bool = (c.get_node("Row/Image") as Control).get_meta(&"openui_has_image", false)
-				number.visible = not (image_mode and has_image)
-				(c.get_node("Row/Image") as Control).visible = image_mode and has_image
-				(c.get_node("Row/Text/Subtitle") as Control).visible = not small and (c.get_node("Row/Text/Subtitle") as Label).text != ""
+				number.visible = not image_mode
+				var image := c.get_node("Row/Image") as OpenUIRemoteImage
+				image.url = image.get_meta(&"openui_src", "") if image_mode else ""
+				image.visible = image_mode and (image.url != "" or image.alt != "")
+				var sub := c.get_node("Row/Text/Subtitle") as Label
+				sub.visible = sub.text != ""
+				var title := c.get_node("Row/Text/Title") as Label
+				if small:
+					title.add_theme_font_size_override("font_size", 14)
+				elif title.has_theme_font_size_override("font_size"):
+					title.remove_theme_font_size_override("font_size")
+				var height := 56 if sub.visible else 40
+				(c as Control).custom_minimum_size.y = maxf(40 if image.visible else 0, height - (8 if small else 0))
 
 
 class ListItemBuilder extends OpenUIComponentBuilder:
@@ -534,11 +630,11 @@ class ListItemBuilder extends OpenUIComponentBuilder:
 			(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
 		button.pressed.connect(func() -> void:
 			var action: Variant = OpenUIComponentBuilder.meta(button, &"openui_action")
-			if action != null:
+			if action != null and not button.disabled:
 				ctx.trigger(str(button.get_meta(&"openui_label", "")), action, "", false))
 		return button
 
-	func update(node: Control, props: Dictionary, _ctx: OpenUIRenderContext) -> void:
+	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var button := node as Button
 		var title := str_prop(props, "title")
 		(node.get_node("Row/Text/Title") as Label).text = title
@@ -546,11 +642,10 @@ class ListItemBuilder extends OpenUIComponentBuilder:
 		sub.text = str_prop(props, "subtitle")
 		var img_data: Variant = props.get("image")
 		var image := node.get_node("Row/Image") as OpenUIRemoteImage
-		image.set_meta(&"openui_has_image", img_data is Dictionary)
-		if img_data is Dictionary:
-			image.url = OpenUIValues.display(img_data.get("src"))
-			image.alt = OpenUIValues.display(img_data.get("alt"))
+		image.set_meta(&"openui_src", str_prop(img_data, "src") if img_data is Dictionary else "")
+		image.alt = str_prop(img_data, "alt") if img_data is Dictionary else ""
 		var action: Variant = props.get("action")
+		button.disabled = ctx.streaming and action != null
 		var action_text := str_prop(props, "actionLabel") if action != null else ""
 		(node.get_node("Row/ActionLabel") as Label).text = (action_text + "  ›") if action_text != "" else ("›" if action != null else "")
 		if action != null:

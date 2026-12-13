@@ -17,14 +17,16 @@ static func init_field(node: Control, props: Dictionary, ctx: OpenUIRenderContex
 	var field_name := OpenUIComponentBuilder.str_prop(props, "name")
 	var binding: Variant = props.get("value")
 	var form := ctx.current_form()
-	ctx.register_field(field_name, props.get("rules"), binding)
+	ctx.register_field(field_name, props.get("rules"), binding, default)
 	var v: Variant
 	if ctx.is_binding(binding):
 		v = ctx.field_value(field_name, binding)
-		if v == null and default != null:
+		if v == null:
+			# Like React, null state shows the default and stays null until the
+			# user edits. The form keeps what is shown, so it can be sent.
 			v = default
-			if not ctx.streaming:
-				ctx.set_field_value(form, field_name, OpenUIValues.deep_copy(default), binding)
+			if field_name != "" and not ctx.streaming:
+				_store_initial(ctx.forms[form], field_name, default)
 	else:
 		v = default if binding == null else binding
 		if field_name != "":
@@ -45,15 +47,20 @@ static func _follow_initial(form: Dictionary, field_name: String, initial: Varia
 		var untouched: bool = seeds.has(field_name) and typeof(cur) == typeof(seeds[field_name]) and cur == seeds[field_name]
 		if not untouched:
 			return cur
-	if streaming:
-		return initial
-	if initial == null:
-		values.erase(field_name)
-		seeds.erase(field_name)
-	else:
-		values[field_name] = OpenUIValues.deep_copy(initial)
-		seeds[field_name] = OpenUIValues.deep_copy(initial)
+	if not streaming:
+		_store_initial(form, field_name, initial)
 	return initial
+
+
+static func _store_initial(form: Dictionary, field_name: String, initial: Variant) -> void:
+	if not form.has("seeds"):
+		form["seeds"] = {}
+	if initial == null:
+		form["values"].erase(field_name)
+		form["seeds"].erase(field_name)
+	else:
+		form["values"][field_name] = OpenUIValues.deep_copy(initial)
+		form["seeds"][field_name] = OpenUIValues.deep_copy(initial)
 
 
 ## Writes a user edit for the field registered on [param node]. Text fields
@@ -79,7 +86,7 @@ static func check(node: Control, ctx: OpenUIRenderContext) -> void:
 	var field: Dictionary = form["fields"].get(f["name"], {})
 	if field.is_empty() or (field["rules"] as Array).is_empty():
 		return
-	var err := OpenUIFieldRules.validate(ctx.field_value(f["name"], f["binding"], null, f["form"]), field["rules"])
+	var err := OpenUIFieldRules.validate(ctx.field_value(f["name"], f["binding"], form["values"].get(f["name"]), f["form"]), field["rules"])
 	if err == form["errors"].get(f["name"], ""):
 		return
 	if err == "":
@@ -88,6 +95,21 @@ static func check(node: Control, ctx: OpenUIRenderContext) -> void:
 		form["errors"][f["name"]] = err
 	if is_instance_valid(ctx.renderer):
 		ctx.renderer.call("queue_render")
+
+
+## Hides the error of a text field when the user returns to it.
+static func clear_error(node: Control, ctx: OpenUIRenderContext) -> void:
+	var f: Dictionary = node.get_meta(FIELD_META, {})
+	if f.is_empty() or not ctx.forms.has(f["form"]):
+		return
+	if ctx.forms[f["form"]]["errors"].erase(f["name"]) and is_instance_valid(ctx.renderer):
+		ctx.renderer.call("queue_render")
+
+
+## True while the user works in a text box or slider, so a render must not
+## replace its value. A locked one can have focus but still follows the stream.
+static func is_busy(node: Control) -> bool:
+	return node.has_focus() and node.get("editable") == true
 
 
 ## Elements' props of a list prop, skipping anything still streaming in.
@@ -99,6 +121,11 @@ static func items_of(props: Dictionary, key: String) -> Array:
 		elif it is Dictionary:
 			out.append(it)
 	return out
+
+
+## Items of a Select, Chips or OptionCards. One without a value can't be picked.
+static func choices_of(props: Dictionary) -> Array:
+	return items_of(props, "items").filter(func(it: Dictionary) -> bool: return OpenUIValues.display(it.get("value")) != "")
 
 
 static func needs_rebuild(node: Node, items: Array) -> bool:
@@ -178,10 +205,36 @@ class InputBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var le := LineEdit.new()
 		le.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		le.text_changed.connect(func(t: String) -> void: OpenUIFormComponents.commit(le, ctx, t, false))
-		le.focus_exited.connect(func() -> void: OpenUIFormComponents.check(le, ctx))
+		le.text_changed.connect(func(t: String) -> void:
+			OpenUIFormComponents.commit(le, ctx, _number_text(le) if _is_number(le) else t, false))
+		le.focus_entered.connect(func() -> void: OpenUIFormComponents.clear_error(le, ctx))
+		le.focus_exited.connect(func() -> void:
+			if _is_number(le):
+				# Drop an unfinished number such as "-", it has no value.
+				le.text = OpenUIValues.display(OpenUIFormComponents._current(le, ctx))
+			OpenUIFormComponents.check(le, ctx))
 		le.text_submitted.connect(func(_t: String) -> void: le.release_focus())
 		return le
+
+	static func _is_number(le: LineEdit) -> bool:
+		return le.virtual_keyboard_type == LineEdit.KEYBOARD_TYPE_NUMBER_DECIMAL
+
+	## Like an HTML number input: drops characters no number has and returns ""
+	## until the text is a complete number.
+	static func _number_text(le: LineEdit) -> String:
+		var clean := _number_chars(le.text)
+		if clean != le.text:
+			var caret := _number_chars(le.text.left(le.caret_column)).length()
+			le.text = clean
+			le.caret_column = caret
+		return "" if is_nan(OpenUIValues.js_string_to_number(clean)) else clean
+
+	static func _number_chars(text: String) -> String:
+		var out := ""
+		for ch in text:
+			if "0123456789+-.eE".contains(ch):
+				out += ch
+		return out
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var le := node as LineEdit
@@ -192,8 +245,9 @@ class InputBuilder extends OpenUIComponentBuilder:
 			"url": LineEdit.KEYBOARD_TYPE_URL, "password": LineEdit.KEYBOARD_TYPE_PASSWORD}.get(type, LineEdit.KEYBOARD_TYPE_DEFAULT)
 		var v: Variant = OpenUIFormComponents.init_field(le, props, ctx)
 		var text := "" if v == null else OpenUIValues.display(v)
-		if le.text != text and not le.has_focus():
+		if le.text != text and not OpenUIFormComponents.is_busy(le):
 			le.text = text
+		le.editable = not ctx.streaming
 
 
 class TextAreaBuilder extends OpenUIComponentBuilder:
@@ -201,7 +255,11 @@ class TextAreaBuilder extends OpenUIComponentBuilder:
 		var te := TextEdit.new()
 		te.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		te.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-		te.text_changed.connect(func() -> void: OpenUIFormComponents.commit(te, ctx, te.text, false))
+		te.text_changed.connect(func() -> void:
+			# The signal can also come, late, from text set by a render.
+			if te.text != OpenUIValues.display((te.get_meta(OpenUIFormComponents.FIELD_META, {}) as Dictionary).get("value")):
+				OpenUIFormComponents.commit(te, ctx, te.text, false))
+		te.focus_entered.connect(func() -> void: OpenUIFormComponents.clear_error(te, ctx))
 		te.focus_exited.connect(func() -> void: OpenUIFormComponents.check(te, ctx))
 		return te
 
@@ -211,8 +269,9 @@ class TextAreaBuilder extends OpenUIComponentBuilder:
 		te.custom_minimum_size.y = clampf(num_prop(props, "rows", 3.0), 1.0, 20.0) * 24.0 + 12.0
 		var v: Variant = OpenUIFormComponents.init_field(te, props, ctx)
 		var text := "" if v == null else OpenUIValues.display(v)
-		if te.text != text and not te.has_focus():
+		if te.text != text and not OpenUIFormComponents.is_busy(te):
 			te.text = text
+		te.editable = not ctx.streaming
 
 
 class SelectBuilder extends OpenUIComponentBuilder:
@@ -225,8 +284,11 @@ class SelectBuilder extends OpenUIComponentBuilder:
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var ob := node as OptionButton
-		var items := OpenUIFormComponents.items_of(props, "items")
-		var placeholder := str_prop(props, "placeholder", "Select…")
+		ob.disabled = ctx.streaming
+		var items := OpenUIFormComponents.choices_of(props)
+		var placeholder := str_prop(props, "placeholder")
+		if placeholder == "":
+			placeholder = "Select…"
 		var sig := JSON.stringify(items) + placeholder
 		if ob.get_meta(&"openui_sig", "") != sig:
 			ob.set_meta(&"openui_sig", sig)
@@ -235,7 +297,8 @@ class SelectBuilder extends OpenUIComponentBuilder:
 			ob.set_item_disabled(0, true)
 			ob.set_item_metadata(0, null)
 			for it in items:
-				ob.add_item(OpenUIValues.display(it.get("label", it.get("value"))))
+				var label := str_prop(it, "label")
+				ob.add_item(label if label != "" else OpenUIValues.display(it.get("value")))
 				ob.set_item_metadata(ob.item_count - 1, it.get("value"))
 		ob.custom_minimum_size.y = OpenUIFormComponents.SIZES.get(str_prop(props, "size", "medium"), 36)
 		var v: Variant = OpenUIFormComponents.init_field(ob, props, ctx)
@@ -248,6 +311,8 @@ class SelectBuilder extends OpenUIComponentBuilder:
 
 
 class DatePickerBuilder extends OpenUIComponentBuilder:
+	static var _date_pattern := RegEx.create_from_string("^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
 	func variant_key(props: Dictionary) -> String:
 		return str_prop(props, "mode", "single")
 
@@ -267,32 +332,65 @@ class DatePickerBuilder extends OpenUIComponentBuilder:
 			pick.theme_type_variation = &"OpenUIButtonSecondary"
 			row.add_child(pick)
 			le.text_changed.connect(func(_t: String) -> void: _commit(row, ctx, range_mode))
+			le.focus_exited.connect(func() -> void: _settle(row, ctx, range_mode))
 			pick.pressed.connect(func() -> void:
 				OpenUICalendarPopup.open(pick, le.text, func(date: String) -> void:
 					le.text = date
-					_commit(row, ctx, range_mode)))
+					_commit(row, ctx, range_mode)
+					_settle(row, ctx, range_mode)))
 		return row
 
+	func _texts(row: Control, range_mode: bool) -> Array:
+		return (["From", "To"] if range_mode else ["Date"]).map(func(part: String) -> String: return (row.get_node(part) as LineEdit).text)
+
+	## Stores real dates only. Half typed text counts as empty, and is not
+	## checked against the rules until the user leaves the box.
 	func _commit(row: Control, ctx: OpenUIRenderContext, range_mode: bool) -> void:
+		var texts := _texts(row, range_mode)
+		var dates := texts.map(func(text: String) -> String: return text if _is_date(text) else "")
+		var value: Variant = dates[0]
 		if range_mode:
-			var from := (row.get_node("From") as LineEdit).text
-			var to := (row.get_node("To") as LineEdit).text
 			# An empty range is no value, so a required rule catches it.
-			OpenUIFormComponents.commit(row, ctx, null if from == "" and to == "" else {"from": from, "to": to})
-		else:
-			OpenUIFormComponents.commit(row, ctx, (row.get_node("Date") as LineEdit).text)
+			value = null if dates == ["", ""] else {"from": dates[0], "to": dates[1]}
+		OpenUIFormComponents.commit(row, ctx, value, dates == texts)
+
+	## Puts a reversed range in order and drops text that is not a date, so the
+	## boxes show what is stored.
+	func _settle(row: Control, ctx: OpenUIRenderContext, range_mode: bool) -> void:
+		var texts := _texts(row, range_mode)
+		var unfinished := texts.any(func(text: String) -> bool: return text != "" and not _is_date(text))
+		if range_mode and not unfinished and texts[1] != "" and texts[0] > texts[1]:
+			(row.get_node("From") as LineEdit).text = texts[1]
+			(row.get_node("To") as LineEdit).text = texts[0]
+			_commit(row, ctx, range_mode)
+		if unfinished:
+			_show(row, OpenUIFormComponents._current(row, ctx))
+			OpenUIFormComponents.check(row, ctx)
+
+	## True for a real calendar day written as YYYY-MM-DD.
+	static func _is_date(text: String) -> bool:
+		if _date_pattern.search(text) == null:
+			return false
+		var year := text.substr(0, 4).to_int()
+		var month := text.substr(5, 2).to_int()
+		var day := text.substr(8, 2).to_int()
+		return OpenUICalendarPopup.valid_day(year, month, day)
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		var v: Variant = OpenUIFormComponents.init_field(node, props, ctx)
-		if node.has_node("Date"):
-			_set_text(node.get_node("Date") as LineEdit, v)
+		_show(node, OpenUIFormComponents.init_field(node, props, ctx))
+
+	func _show(row: Control, v: Variant) -> void:
+		if row.has_node("Date"):
+			_set_text(row.get_node("Date") as LineEdit, v)
 		else:
 			var dates: Dictionary = v if v is Dictionary else {}
-			_set_text(node.get_node("From") as LineEdit, dates.get("from"))
-			_set_text(node.get_node("To") as LineEdit, dates.get("to"))
+			_set_text(row.get_node("From") as LineEdit, dates.get("from"))
+			_set_text(row.get_node("To") as LineEdit, dates.get("to"))
 
 	func _set_text(le: LineEdit, v: Variant) -> void:
-		var text := "" if v == null else OpenUIValues.display(v)
+		var text := OpenUIValues.display(v)
+		if text.substr(10, 1) == "T" and _is_date(text.left(10)):
+			text = text.left(10)
 		if le.text != text and not le.has_focus():
 			le.text = text
 
@@ -371,10 +469,12 @@ class SliderBuilder extends OpenUIComponentBuilder:
 			s.step = maxf(step, 0.0001)
 			s.tick_count = int((hi - lo) / step) + 1 if discrete and (hi - lo) / step <= 20 else 0
 			s.ticks_on_borders = discrete
-			if i < vals.size() and OpenUIValues.is_number(vals[i]) and not s.has_focus():
+			if i < vals.size() and OpenUIValues.is_number(vals[i]) and not OpenUIFormComponents.is_busy(s):
 				s.set_value_no_signal(float(vals[i]))
+			s.editable = not ctx.streaming
 		node.set_meta(&"openui_updating", false)
-		_readout(node, sliders.map(func(s: HSlider) -> float: return s.value))
+		# The stored value, which can lie outside the track or between steps.
+		_readout(node, vals.filter(func(x: Variant) -> bool: return OpenUIValues.is_number(x)))
 
 
 ## CheckBoxGroup and SwitchGroup: value is {item_name: bool}.
@@ -406,9 +506,9 @@ class ToggleGroupBuilder extends OpenUIComponentBuilder:
 			props["value"] = _with_defaults(node, literal)
 		var v: Variant = OpenUIFormComponents.init_field(node, props, ctx, defaults)
 		var state := _with_defaults(node, v)
-		# Items the stored map lacks (late ones, or a bound map that names only
-		# some) use defaultChecked, and the form sends what is shown.
-		if not ctx.streaming and v is Dictionary and v != state:
+		# Extend local edits with late items. Bound maps use their defaults on
+		# read instead: rendering the field must not emit a state change.
+		if not ctx.streaming and not ctx.is_binding(literal) and v is Dictionary and v != state:
 			ctx.set_field_value(ctx.current_form(), str_prop(props, "name"), state, props.get("value"))
 		var box := node.get_node("Items")
 		if OpenUIFormComponents.needs_rebuild(box, items):
@@ -433,6 +533,7 @@ class ToggleGroupBuilder extends OpenUIComponentBuilder:
 		for row in box.get_children():
 			var t := row.get_node("Toggle") as BaseButton
 			t.set_pressed_no_signal(OpenUIValues.truthy(state.get(t.get_meta(&"key"))))
+			t.disabled = ctx.streaming
 
 	func _with_defaults(node: Control, value: Variant) -> Dictionary:
 		var out: Dictionary = (node.get_meta(&"openui_defaults", {}) as Dictionary).duplicate()
@@ -479,6 +580,7 @@ class RadioGroupBuilder extends OpenUIComponentBuilder:
 		for row in node.get_children():
 			var r := row.get_node("Toggle") as CheckBox
 			r.set_pressed_no_signal(v != null and OpenUIValues.display(OpenUIComponentBuilder.meta(r, &"value")) == OpenUIValues.display(v))
+			r.disabled = ctx.streaming
 
 
 ## Chips and OptionCards: single or multiple choice from toggle buttons.
@@ -496,9 +598,14 @@ class ChoiceBuilder extends OpenUIComponentBuilder:
 		return flow
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
-		var multiple := str_prop(props, "type", "single") == "multiple"
-		var items := OpenUIFormComponents.items_of(props, "items")
-		var v: Variant = OpenUIFormComponents.init_field(node, props, ctx, props.get("defaultValue"))
+		var multiple := str_prop(props, "type", "single" if cards else "multiple") == "multiple"
+		var items := OpenUIFormComponents.choices_of(props)
+		# One value for a single choice and a list for a multiple one.
+		var default: Variant = props.get("defaultValue")
+		if default != null:
+			var list := OpenUIFormComponents.values_list(default)
+			default = list if multiple else (null if list.is_empty() else list[0])
+		var v: Variant = OpenUIFormComponents.init_field(node, props, ctx, default)
 		node.set_meta(&"multiple", multiple)
 		if OpenUIFormComponents.needs_rebuild(node, items):
 			for it in items:
@@ -506,11 +613,12 @@ class ChoiceBuilder extends OpenUIComponentBuilder:
 		var selected := OpenUIFormComponents.values_list(v).map(func(x: Variant) -> String: return str(x))
 		for b in node.get_children():
 			(b as Button).set_pressed_no_signal(str(b.get_meta(&"value")) in selected)
+			(b as Button).disabled = ctx.streaming or b.get_meta(&"locked")
 
 	func _make(it: Dictionary, group: Control, ctx: OpenUIRenderContext) -> Button:
 		var b := Button.new()
 		b.toggle_mode = true
-		b.disabled = it.get("disabled") == true
+		b.set_meta(&"locked", it.get("disabled") == true)
 		var value: Variant = it.get("value")
 		b.set_meta(&"value", value)
 		if cards:
