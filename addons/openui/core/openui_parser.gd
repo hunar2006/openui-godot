@@ -270,24 +270,33 @@ static func _find_query_cycles(queries: Array) -> Array:
 		order[queries[i]["statementId"]] = i
 		reads[queries[i]["statementId"]] = queries[i].get("waitFor", [])
 	var done := {}
-	var path: Array = []
 	var cycles: Array = []
-	var visit: Callable
-	visit = func(id: String) -> void:
-		path.append(id)
-		for dep in reads[id]:
-			var at := path.find(dep)
-			if at >= 0:
-				var cycle := path.slice(at)
-				cycle.sort_custom(func(a, b): return order[a] < order[b])
+	# Walk an explicit stack. Long chains need no recursive Callable, and
+	# each back edge reports its cycle in declaration order.
+	for start in reads:
+		if done.has(start):
+			continue
+		var path: Array = [start]
+		var positions := {start: 0}
+		var next_dep := {start: 0}
+		while not path.is_empty():
+			var id: String = path.back()
+			var index: int = next_dep[id]
+			if index >= reads[id].size():
+				path.pop_back()
+				positions.erase(id)
+				done[id] = true
+				continue
+			next_dep[id] = index + 1
+			var dep: String = reads[id][index]
+			if positions.has(dep):
+				var cycle := path.slice(positions[dep])
+				cycle.sort_custom(func(a: String, b: String) -> bool: return order[a] < order[b])
 				cycles.append(cycle)
 			elif reads.has(dep) and not done.has(dep):
-				visit.call(dep)
-		path.pop_back()
-		done[id] = true
-	for q in queries:
-		if not done.has(q["statementId"]):
-			visit.call(q["statementId"])
+				positions[dep] = path.size()
+				next_dep[dep] = 0
+				path.append(dep)
 	return cycles
 
 
