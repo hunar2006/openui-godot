@@ -30,6 +30,12 @@ enum Kind { BAR, HORIZONTAL_BAR, LINE, AREA, RADAR, PIE, RADIAL, STACKED_BAR, SC
 		if y_label != v:
 			y_label = v
 			queue_redraw()
+## React UI 0.20.3 keeps z but draws uniform dots. Opt in for a bubble plot.
+@export var scale_scatter_bubbles := false:
+	set(v):
+		if scale_scatter_bubbles != v:
+			scale_scatter_bubbles = v
+			queue_redraw()
 ## Pie appearance: "circular" or "semiCircular".
 @export var appearance := "circular":
 	set(v):
@@ -58,6 +64,11 @@ var _was_streaming := false
 
 const PAD := 8.0
 const CATEGORY_WIDTH := 90.0
+const SCATTER_BASE_RADIUS := 4.0
+const SCATTER_MIN_BUBBLE_RADIUS := 5.0
+const SCATTER_MAX_BUBBLE_RADIUS := 14.0
+const SCATTER_SINGLE_BUBBLE_RADIUS := 7.0
+const SCATTER_SNAP_RADIUS := 30.0
 
 
 func _init() -> void:
@@ -133,18 +144,22 @@ func _has_drawable_data() -> bool:
 						return true
 			return false
 		Kind.RADAR:
-			if labels.size() < 3 or series.is_empty():
+			if labels.is_empty() or series.is_empty():
 				return false
 			for s in series:
-				if not _series_values(s).is_empty():
-					return true
+				var vals := _series_values(s)
+				for i in mini(labels.size(), vals.size()):
+					if _chart_number(vals[i]) != null:
+						return true
 			return false
 		_:
 			if labels.is_empty() or series.is_empty():
 				return false
 			for s in series:
-				if not _series_values(s).is_empty():
-					return true
+				var vals := _series_values(s)
+				for i in mini(labels.size(), vals.size()):
+					if _chart_number(vals[i]) != null:
+						return true
 			return false
 
 
@@ -184,11 +199,53 @@ func _text(pos: Vector2, text: String, color: Color, align := HORIZONTAL_ALIGNME
 		draw_string(font, pos, text, align, width, _font_size(), color)
 
 
-static func _num(v: Variant) -> float:
+## Converts a raw series cell to a finite float, or null when missing.
+static func _chart_number(v: Variant) -> Variant:
+	if v == null:
+		return null
+	if v is bool:
+		return 1.0 if v else 0.0
 	if OpenUIValues.is_number(v):
 		var f := float(v)
-		return f if is_finite(f) else 0.0
-	return 0.0
+		return f if is_finite(f) else null
+	if v is String or v is StringName:
+		var s := String(v).strip_edges()
+		if s.is_empty():
+			return null
+		var f := OpenUIValues.js_string_to_number(s)
+		return f if is_finite(f) else null
+	return null
+
+
+static func _num(v: Variant) -> float:
+	var parsed: Variant = _chart_number(v)
+	return float(parsed) if parsed != null else 0.0
+
+
+## Returns null when every axis is present, or contiguous runs of present axis
+## indices around the radar circle (starting after a missing axis so no run
+## splits across index 0).
+static func radar_present_runs(present: Array) -> Variant:
+	var n := present.size()
+	var first_missing := -1
+	for i in n:
+		if not bool(present[i]):
+			first_missing = i
+			break
+	if first_missing == -1:
+		return null
+	var runs: Array = []
+	var run: Array = []
+	for step in range(1, n + 1):
+		var i := (first_missing + step) % n
+		if bool(present[i]):
+			run.append(i)
+		elif not run.is_empty():
+			runs.append(run)
+			run = []
+	if not run.is_empty():
+		runs.append(run)
+	return runs
 
 
 func _draw() -> void:
@@ -289,9 +346,12 @@ func _value_range(stacked: bool) -> Vector2:
 		var neg := 0.0
 		for s in series:
 			var vals := _series_values(s)
-			var v := _num(vals[i]) if i < vals.size() else 0.0
+			var parsed: Variant = _chart_number(vals[i]) if i < vals.size() else null
+			if parsed == null:
+				continue
+			var v := float(parsed)
 			if stacked:
-				if v >= 0:
+				if v >= 0.0:
 					pos += v
 				else:
 					neg += v
@@ -421,12 +481,15 @@ func _draw_cartesian(rect: Rect2) -> void:
 			var base_neg := 0.0
 			for si in series.size():
 				var vals := _series_values(series[si])
-				var v := _num(vals[i]) if i < vals.size() else 0.0
+				var parsed: Variant = _chart_number(vals[i]) if i < vals.size() else null
+				if parsed == null:
+					continue
+				var v := float(parsed)
 				var x := plot.position.x + slot * i + (slot - group_w) / 2.0 + (0.0 if stacked else bar_w * si)
 				var y0: float = zero_y
 				var y1: float
 				if stacked:
-					if v >= 0:
+					if v >= 0.0:
 						y0 = to_y.call(base_pos)
 						base_pos += v
 						y1 = to_y.call(base_pos)
@@ -445,11 +508,12 @@ func _draw_cartesian(rect: Rect2) -> void:
 		var vals := _series_values(series[si])
 		var pts := PackedVector2Array()
 		for i in mini(n, vals.size()):
-			if vals[i] == null:
+			var parsed: Variant = _chart_number(vals[i])
+			if parsed == null:
 				_draw_segment(pts, zero_y, _color(si))
 				pts.clear()
 				continue
-			pts.append(Vector2(plot.position.x + slot * (i + 0.5), to_y.call(_num(vals[i]))))
+			pts.append(Vector2(plot.position.x + slot * (i + 0.5), to_y.call(float(parsed))))
 		_draw_segment(pts, zero_y, _color(si))
 
 
@@ -534,7 +598,10 @@ func _draw_horizontal(rect: Rect2) -> void:
 		var base_neg := 0.0
 		for si in series.size():
 			var vals := _series_values(series[si])
-			var v := _num(vals[i]) if i < vals.size() else 0.0
+			var parsed: Variant = _chart_number(vals[i]) if i < vals.size() else null
+			if parsed == null:
+				continue
+			var v := float(parsed)
 			var y := plot.position.y + slot * i + (slot - group_h) / 2.0 + (0.0 if stacked else bar_h * si)
 			var x0: float
 			var x1: float
@@ -555,47 +622,120 @@ func _draw_horizontal(rect: Rect2) -> void:
 				draw_rect(Rect2(minf(x0, x1), y + 1, w, maxf(bar_h - 2, 1)), _color(si))
 
 
+func _radar_geometry(rect: Rect2) -> Dictionary:
+	return {
+		"center": rect.get_center(),
+		"radius": minf(rect.size.x, rect.size.y) * 0.35,
+	}
+
+
+func _draw_radar_sector(center: Vector2, a: Vector2, b: Vector2, ra: float, rb: float, fill: Color) -> void:
+	if _progress <= 0.001 or ra <= 0.05 or rb <= 0.05 or absf((a - center).cross(b - center)) <= 0.5:
+		return
+	draw_colored_polygon(PackedVector2Array([center, a, b]), fill)
+
+
 func _draw_radar(rect: Rect2) -> void:
 	var n := labels.size()
-	if n < 3:
+	if n < 1:
 		return
-	var center := rect.get_center()
-	var radius := minf(rect.size.x, rect.size.y) * 0.36
+	var geom := _radar_geometry(rect)
+	var center: Vector2 = geom["center"]
+	var radius: float = geom["radius"]
 	if radius <= 1.0:
 		return
 	var grid := get_theme_color("grid", "OpenUIChart")
 	var label_color := get_theme_color("label", "OpenUIChart")
 	var hi := 0.0
 	for s in series:
-		for v in _series_values(s):
-			hi = maxf(hi, _num(v))
-	hi = _nice(maxf(hi, 1.0))
-	var dir := func(i: int) -> Vector2: return Vector2.from_angle(-PI / 2.0 + TAU * i / n)
+		var vals := _series_values(s)
+		for i in mini(n, vals.size()):
+			var parsed: Variant = _chart_number(vals[i])
+			if parsed != null:
+				hi = maxf(hi, float(parsed))
+	hi = _nice(hi) if hi > 0.0 else 1.0
+	var dir := func(i: int) -> Vector2: return Vector2.from_angle(-PI / 2.0 + TAU * float(i) / float(n))
 	for ring in range(1, 5):
-		var pts := PackedVector2Array()
-		for i in n + 1:
-			pts.append(center + dir.call(i % n) * radius * ring / 4.0)
-		draw_polyline(pts, grid, 1.0, true)
+		var rr := radius * float(ring) / 4.0
+		if n >= 3:
+			var ring_pts := PackedVector2Array()
+			for i in n + 1:
+				ring_pts.append(center + dir.call(i % n) * rr)
+			draw_polyline(ring_pts, grid, 1.0, true)
+		else:
+			draw_arc(center, rr, 0.0, TAU, 48, grid, 1.0, true)
+	var fs := _font_size()
 	for i in n:
-		draw_line(center, center + dir.call(i) * radius, grid, 1.0)
-		var lp: Vector2 = center + dir.call(i) * (radius + 14)
-		_text(lp + Vector2(-50, 4), labels[i], label_color, HORIZONTAL_ALIGNMENT_CENTER, 100)
+		var d: Vector2 = dir.call(i)
+		draw_line(center, center + d * radius, grid, 1.0)
+		var lp: Vector2 = center + d * (radius + 14.0)
+		if absf(d.x) < 0.1:
+			var y_off := -4.0 if d.y < 0.0 else float(fs) + 2.0
+			_text(Vector2(lp.x - 60.0, lp.y + y_off), labels[i], label_color, HORIZONTAL_ALIGNMENT_CENTER, 120.0)
+		elif d.x > 0.0:
+			var avail := maxf(rect.end.x - lp.x - PAD, 24.0)
+			_text(Vector2(lp.x, lp.y + float(fs) * 0.35), labels[i], label_color, HORIZONTAL_ALIGNMENT_LEFT, avail)
+		else:
+			var avail := maxf(lp.x - rect.position.x - PAD, 24.0)
+			_text(Vector2(lp.x - avail, lp.y + float(fs) * 0.35), labels[i], label_color, HORIZONTAL_ALIGNMENT_RIGHT, avail)
 	for si in series.size():
 		var vals := _series_values(series[si])
-		var pts := PackedVector2Array()
-		var has_nonzero := false
+		var present: Array = []
+		present.resize(n)
+		var vertices: Array[Vector2] = []
+		vertices.resize(n)
+		var radii := PackedFloat32Array()
+		radii.resize(n)
 		for i in n:
-			var v := maxf(_num(vals[i]), 0.0) if i < vals.size() else 0.0
-			if v > 0.0:
-				has_nonzero = true
-			pts.append(center + dir.call(i) * radius * (v / hi) * _progress)
-		var fill := _color(si)
-		fill.a = 0.2
-		if pts.size() >= 3 and has_nonzero and _progress > 0.001:
-			draw_colored_polygon(pts, fill)
-		if not pts.is_empty():
-			pts.append(pts[0])
-			draw_polyline(pts, _color(si), 2.0, true)
+			var parsed: Variant = _chart_number(vals[i]) if i < vals.size() else null
+			if parsed == null:
+				present[i] = false
+				vertices[i] = center
+				radii[i] = 0.0
+			else:
+				present[i] = true
+				var v := maxf(float(parsed), 0.0)
+				var vr := radius * (v / hi) * _progress
+				radii[i] = vr
+				vertices[i] = center + dir.call(i) * vr
+		var color := _color(si)
+		var fill := Color(color, 0.2)
+		var runs: Variant = radar_present_runs(present)
+		if runs == null:
+			if n >= 3:
+				for i in n:
+					var j := (i + 1) % n
+					_draw_radar_sector(center, vertices[i], vertices[j], radii[i], radii[j], fill)
+				var stroke_pts := PackedVector2Array()
+				for i in n:
+					stroke_pts.append(vertices[i])
+				stroke_pts.append(vertices[0])
+				draw_polyline(stroke_pts, color, 2.0, true)
+			elif n == 2:
+				draw_line(vertices[0], vertices[1], color, 2.0, true)
+				draw_circle(vertices[0], 3.5, color)
+				draw_circle(vertices[1], 3.5, color)
+			else:
+				draw_circle(vertices[0], 4.0, color)
+		else:
+			for raw_run in runs:
+				var run: Array = raw_run
+				if run.size() == 1:
+					var idx: int = int(run[0])
+					draw_circle(vertices[idx], 4.0, color)
+				elif run.size() >= 2:
+					if n >= 3:
+						for k in run.size() - 1:
+							var a: int = int(run[k])
+							var b: int = int(run[k + 1])
+							_draw_radar_sector(center, vertices[a], vertices[b], radii[a], radii[b], fill)
+					var run_pts := PackedVector2Array()
+					for idx_v in run:
+						run_pts.append(vertices[int(idx_v)])
+					draw_polyline(run_pts, color, 2.0, true)
+					if n < 3:
+						for p in run_pts:
+							draw_circle(p, 3.5, color)
 
 
 func _draw_pie(rect: Rect2) -> void:
@@ -688,44 +828,126 @@ func _draw_stacked_bar(rect: Rect2) -> void:
 		x += w
 
 
-func _draw_scatter(rect: Rect2) -> void:
-	var lo := Vector2(INF, INF)
-	var hi := Vector2(-INF, -INF)
+static func _scatter_axis_range(lo: float, hi: float) -> Vector2:
+	if not is_finite(lo) or not is_finite(hi):
+		return Vector2(0.0, 1.0)
+	var out: Vector2
+	if hi <= lo:
+		var raw_pad := absf(lo) * 0.1 if absf(lo) > 1e-9 else 1.0
+		if not is_finite(raw_pad) or raw_pad <= 0.0:
+			raw_pad = 1.0
+		var step := _nice_step(raw_pad * 2.0)
+		var half := maxf(ceilf(raw_pad / step) * step, step)
+		out = Vector2(lo - half, lo + half)
+	elif not is_finite(hi - lo):
+		return Vector2(lo, hi)
+	else:
+		out = _nice_range(lo, hi)
+	if not is_finite(out.x) or not is_finite(out.y) or out.y <= out.x or not is_finite(float(out.y) - float(out.x)):
+		var raw := Vector2(lo, hi)
+		if is_finite(raw.x) and is_finite(raw.y) and raw.y > raw.x and is_finite(float(raw.y) - float(raw.x)):
+			return raw
+		var safe_lo := clampf(lo, -1e30, 1e30)
+		var safe_pad := maxf(absf(safe_lo) * 0.1, 1.0)
+		return Vector2(safe_lo - safe_pad, safe_lo + safe_pad)
+	return out
+
+
+## Returns the computed scatter axis domains as {"x": Vector2(lo, hi),
+## "y": Vector2(lo, hi)}, or an empty Dictionary when no finite points exist.
+func get_scatter_domains() -> Dictionary:
+	var lo_x := INF
+	var hi_x := -INF
+	var lo_y := INF
+	var hi_y := -INF
 	for d in datasets:
 		for p in _dataset_points(d):
 			if not (p is Vector3) or not is_finite(p.x) or not is_finite(p.y):
 				continue
-			lo = Vector2(minf(lo.x, p.x), minf(lo.y, p.y))
-			hi = Vector2(maxf(hi.x, p.x), maxf(hi.y, p.y))
-	if lo.x == INF:
+			lo_x = minf(lo_x, p.x)
+			hi_x = maxf(hi_x, p.x)
+			lo_y = minf(lo_y, p.y)
+			hi_y = maxf(hi_y, p.y)
+	if not is_finite(lo_x) or not is_finite(lo_y):
+		return {}
+	return {
+		"x": _scatter_axis_range(lo_x, hi_x),
+		"y": _scatter_axis_range(lo_y, hi_y),
+	}
+
+
+func _scatter_z_bounds() -> Vector2:
+	if not scale_scatter_bubbles:
+		return Vector2.ZERO
+	var lo := INF
+	var hi := -INF
+	for d in datasets:
+		for p in _dataset_points(d):
+			if not (p is Vector3) or not is_finite(p.x) or not is_finite(p.y):
+				continue
+			if is_finite(p.z) and p.z > 0.0:
+				lo = minf(lo, p.z)
+				hi = maxf(hi, p.z)
+	if not is_finite(lo) or not is_finite(hi):
+		return Vector2(-1.0, -1.0)
+	return Vector2(lo, hi)
+
+
+static func _scatter_radius_for(z: float, z_bounds: Vector2) -> float:
+	if not is_finite(z) or z <= 0.0 or z_bounds.x <= 0.0 or not is_finite(z_bounds.x) or not is_finite(z_bounds.y):
+		return SCATTER_BASE_RADIUS
+	if z_bounds.y <= z_bounds.x:
+		return SCATTER_SINGLE_BUBBLE_RADIUS
+	var s_lo := sqrt(float(z_bounds.x))
+	var s_hi := sqrt(float(z_bounds.y))
+	var denom := s_hi - s_lo
+	if not is_finite(denom) or denom <= 0.0:
+		return SCATTER_SINGLE_BUBBLE_RADIUS
+	var frac := (sqrt(z) - s_lo) / denom
+	if not is_finite(frac):
+		return SCATTER_SINGLE_BUBBLE_RADIUS
+	return lerpf(SCATTER_MIN_BUBBLE_RADIUS, SCATTER_MAX_BUBBLE_RADIUS, clampf(frac, 0.0, 1.0))
+
+
+## Returns the bubble radius (at full animation progress) for a scatter point
+## with size value [param z] against the chart's current datasets.
+func get_scatter_point_radius(z: float) -> float:
+	return _scatter_radius_for(z, _scatter_z_bounds())
+
+
+func _draw_scatter(rect: Rect2) -> void:
+	var domains := get_scatter_domains()
+	if domains.is_empty():
 		return
-	var rx := _nice_range(minf(lo.x, 0.0), hi.x)
-	var ry := _nice_range(minf(lo.y, 0.0), hi.y)
-	lo = Vector2(rx.x, ry.x)
-	hi = Vector2(rx.y, ry.y)
-	var span_x := hi.x - lo.x
-	var span_y := hi.y - lo.y
-	if span_x <= 0.0 or span_y <= 0.0:
+	var rx: Vector2 = domains["x"]
+	var ry: Vector2 = domains["y"]
+	var span_x := float(rx.y) - float(rx.x)
+	var span_y := float(ry.y) - float(ry.x)
+	if span_x <= 0.0 or span_y <= 0.0 or not is_finite(span_x) or not is_finite(span_y):
 		return
 	var plot := _plot_rect(rect)
 	if plot.size.x <= 1.0 or plot.size.y <= 1.0:
 		return
-	_draw_axes(plot, lo.y, hi.y, true)
+	_draw_axes(plot, ry.x, ry.y, true)
+	var grid := get_theme_color("grid", "OpenUIChart")
 	var label_color := get_theme_color("label", "OpenUIChart")
 	var ticks := clampi(roundi(span_x / _nice_step(span_x)), 1, 10)
 	for t in ticks + 1:
-		var f := float(t) / ticks
+		var f := float(t) / float(ticks)
 		var x := plot.position.x + plot.size.x * f
-		_text(Vector2(x - 30, plot.end.y + _font_size() + 4), _short(lerpf(lo.x, hi.x, f)), label_color, HORIZONTAL_ALIGNMENT_CENTER, 60)
+		draw_line(Vector2(x, plot.position.y), Vector2(x, plot.end.y), grid, 1.0)
+		_text(Vector2(x - 30.0, plot.end.y + _font_size() + 4.0), _short(float(rx.x) + span_x * f), label_color, HORIZONTAL_ALIGNMENT_CENTER, 60.0)
+	var z_bounds := _scatter_z_bounds()
 	for di in datasets.size():
 		for p in _dataset_points(datasets[di]):
 			if not (p is Vector3) or not is_finite(p.x) or not is_finite(p.y):
 				continue
 			var pos := Vector2(
-				plot.position.x + (p.x - lo.x) / span_x * plot.size.x,
-				plot.end.y - (p.y - lo.y) / span_y * plot.size.y)
-			var pz: float = p.z if is_finite(p.z) else 0.0
-			var r := (4.0 + (clampf(pz, 0.0, 100.0) / 100.0 * 8.0 if pz > 0.0 else 0.0)) * _progress
+				plot.position.x + (float(p.x) - float(rx.x)) / span_x * plot.size.x,
+				plot.end.y - (float(p.y) - float(ry.x)) / span_y * plot.size.y)
+			if not is_finite(pos.x) or not is_finite(pos.y):
+				continue
+			var r := _scatter_radius_for(p.z, z_bounds) * _progress
 			if r <= 0.0:
 				continue
 			var c := _color(di)
@@ -734,12 +956,93 @@ func _draw_scatter(rect: Rect2) -> void:
 
 
 func _category_tooltip(index: int) -> String:
+	if index < 0 or index >= labels.size():
+		return ""
 	var lines := PackedStringArray([labels[index]])
 	for s in series:
+		if not (s is Dictionary):
+			continue
 		var vals := _series_values(s)
-		if index < vals.size():
-			var value := "No data" if vals[index] == null else OpenUIValues.display(vals[index])
-			lines.append("%s: %s" % [OpenUIValues.display(s.get("name", "")), value])
+		var raw: Variant = vals[index] if index < vals.size() else null
+		var parsed: Variant = _chart_number(raw)
+		var value := "No data" if parsed == null else OpenUIValues.format_number(float(parsed))
+		var sname := OpenUIValues.display(s.get("name", ""))
+		lines.append("%s: %s" % [sname, value] if not sname.is_empty() else value)
+	return "\n".join(lines)
+
+
+func _radar_tooltip(at_position: Vector2) -> String:
+	var n := labels.size()
+	if n < 1:
+		return ""
+	var lh := _draw_legend_height()
+	var rect := Rect2(Vector2(0.0, lh), size - Vector2(0.0, lh))
+	if rect.size.x <= 1.0 or rect.size.y <= 1.0 or not rect.has_point(at_position):
+		return ""
+	var geom := _radar_geometry(rect)
+	var center: Vector2 = geom["center"]
+	var radius: float = geom["radius"]
+	if radius <= 1.0:
+		return ""
+	var rel := at_position - center
+	var hit_radius := maxf(radius * 1.35, radius + 24.0)
+	if rel.length() > hit_radius:
+		return ""
+	var angle := 0.0 if rel.length_squared() < 1e-6 else atan2(rel.y, rel.x) + PI / 2.0
+	if angle < 0.0:
+		angle += TAU
+	var idx := roundi(angle / (TAU / float(n))) % n
+	return _category_tooltip(idx)
+
+
+func _scatter_tooltip(at_position: Vector2) -> String:
+	var domains := get_scatter_domains()
+	if domains.is_empty():
+		return ""
+	var rx: Vector2 = domains["x"]
+	var ry: Vector2 = domains["y"]
+	var span_x := float(rx.y) - float(rx.x)
+	var span_y := float(ry.y) - float(ry.x)
+	if span_x <= 0.0 or span_y <= 0.0 or not is_finite(span_x) or not is_finite(span_y):
+		return ""
+	var lh := _draw_legend_height()
+	var rect := Rect2(Vector2(0.0, lh), size - Vector2(0.0, lh))
+	if not rect.has_point(at_position):
+		return ""
+	var plot := _plot_rect(rect)
+	if plot.size.x <= 1.0 or plot.size.y <= 1.0:
+		return ""
+	var best_dist := INF
+	var best_name := ""
+	var best_point := Vector3.ZERO
+	var found := false
+	for d in datasets:
+		var dname := OpenUIValues.display(d.get("name", "")) if d is Dictionary else ""
+		for p in _dataset_points(d):
+			if not (p is Vector3) or not is_finite(p.x) or not is_finite(p.y):
+				continue
+			var pos := Vector2(
+				plot.position.x + (float(p.x) - float(rx.x)) / span_x * plot.size.x,
+				plot.end.y - (float(p.y) - float(ry.x)) / span_y * plot.size.y)
+			if not is_finite(pos.x) or not is_finite(pos.y):
+				continue
+			var dist := at_position.distance_to(pos)
+			if dist <= SCATTER_SNAP_RADIUS and dist < best_dist:
+				best_dist = dist
+				best_name = dname
+				best_point = p
+				found = true
+	if not found:
+		return ""
+	var lines := PackedStringArray()
+	if not best_name.is_empty():
+		lines.append(best_name)
+	var xn := x_label if not x_label.is_empty() else "X"
+	var yn := y_label if not y_label.is_empty() else "Y"
+	lines.append("%s: %s" % [xn, OpenUIValues.format_number(best_point.x)])
+	lines.append("%s: %s" % [yn, OpenUIValues.format_number(best_point.y)])
+	if scale_scatter_bubbles and is_finite(best_point.z) and best_point.z > 0.0:
+		lines.append("Z: %s" % OpenUIValues.format_number(best_point.z))
 	return "\n".join(lines)
 
 
@@ -753,6 +1056,10 @@ func _get_tooltip(at_position: Vector2) -> String:
 			var relative := (at_position - plot.position) / plot.size
 			var fraction := relative.y if kind == Kind.HORIZONTAL_BAR else relative.x
 			return _category_tooltip(clampi(int(fraction * labels.size()), 0, labels.size() - 1))
+		Kind.RADAR:
+			return _radar_tooltip(at_position)
+		Kind.SCATTER:
+			return _scatter_tooltip(at_position)
 		Kind.PIE, Kind.RADIAL, Kind.STACKED_BAR:
 			var lines := PackedStringArray()
 			for i in mini(labels.size(), values.size()):

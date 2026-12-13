@@ -14,7 +14,7 @@ References: `@openuidev/react-ui` 0.20.3 and `@openuidev/lang-core` 1.3.0. Both 
 | Partial | The component renders, but a prop or behaviour listed in the row is missing or different. |
 | Missing | There is no support. |
 
-All 82 components are registered. This review rates 52 full and 30 partial. There are 71 Godot builders. The other 11 components only carry data for a parent: `Col`, `Series`, `Slice`, `ScatterSeries`, `Point`, `SelectItem`, `CheckBoxItem`, `RadioItem`, `SwitchItem`, `ChipItem` and `OptionCard`.
+All 82 components are registered: **74 full, 8 partial, 0 missing**. There are 71 Godot builders. The other 11 components only carry data for a parent: `Col`, `Series`, `Slice`, `ScatterSeries`, `Point`, `SelectItem`, `CheckBoxItem`, `RadioItem`, `SwitchItem`, `ChipItem` and `OptionCard`.
 
 In the prop lists `?` means optional and `$` means the prop can bind to a `$variable`. CI checks both markers against the exported library.
 
@@ -24,9 +24,9 @@ In the prop lists `?` means optional and `$` means the prop can bind to a `$vari
 
 | Component | Props | Status | What differs |
 | --- | --- | --- | --- |
-| `Stack` | children, direction?, gap?, align?, justify?, wrap? | Partial | All props are read. `justify` values `between`, `around` and `evenly` are approximated with size flags. `align` value `baseline` acts as center. Children of a row that are not compact share the width equally. |
+| `Stack` | children, direction?, gap?, align?, justify?, wrap? | Partial | `between`, `around` and `evenly` distribute free space between child edges. As in React, `between` on a wrapping Stack falls back to start. `baseline` still acts as center and row sizing uses native size flags. |
 | `Card` | children, variant?, direction?, gap?, align?, justify?, wrap? | Partial | Same layout notes as `Stack`. |
-| `Tabs` | items | Full | Follows incoming content until the user picks a tab. |
+| `Tabs` | items | Full | Follows incoming content until the user picks a tab. A reorder preserves that tab by value. |
 | `TabItem` | value, trigger, content | Full | |
 | `Accordion` | items | Full | Follows incoming content and keeps at most one section open. |
 | `AccordionItem` | value, trigger, content | Full | |
@@ -46,17 +46,17 @@ In the prop lists `?` means optional and `$` means the prop can bind to a `$vari
 | `MarkDownRenderer` | textMarkdown, variant? | Partial | All variants work. Markdown is a subset, see below. |
 | `Callout` | variant, title, description, visible? `$` | Full | As in React, only a binding controls visibility. Showing it starts a three second timer. |
 | `TextCallout` | variant?, title?, description? | Full | |
-| `Image` | alt, src? | Partial | Loads http and https PNG, JPEG, WebP, BMP and SVG. Uses a fixed height and not React's 3:2 ratio. |
-| `ImageBlock` | src, alt? | Partial | Same formats and a fixed height. |
-| `ImageGallery` | images `{src, alt, details}` | Partial | All fields are read. Shows every thumbnail at one size. React shows five with a Show All button and lets you move between photos in the popup. |
+| `Image` | alt, src? | Full | Reserves 3:2 space as the parent resizes. Supports PNG, JPEG, WebP, BMP and SVG over HTTP or HTTPS. |
+| `ImageBlock` | src, alt? | Full | Hidden without a source. Uses the reference 240 pixel height. Alt text stands in for the loading animation and blurred background. |
+| `ImageGallery` | images `{src, alt, details}` | Full | Up to five previews. Show All opens a popup with thumbnails, navigation and details. Uses a native grid instead of a mosaic. |
 | `CodeBlock` | language, codeString | Partial | Has a copy button. `language` is a caption. One general highlighter serves every language. |
 | `Icon` | name, category? | Full | An unknown name shows a dot. |
 | `Tag` | text, icon?, size?, variant? | Full | |
 | `TagBlock` | tags, size? | Full | |
 | `Label` | text | Full | |
 | `EntityList` | rows `{left, right, rightVariant}`, size, header?, footer? | Full | |
-| `ListBlock` | items, variant?, size? | Full | In image mode, an item without an image shows its number. |
-| `ListItem` | title, subtitle?, image?, actionLabel?, action? | Full | Only actionable rows show the action label. |
+| `ListBlock` | items, variant?, size? | Full | Small lists keep subtitles. Image lists omit the number even if the image is missing. |
+| `ListItem` | title, subtitle?, image?, actionLabel?, action? | Full | Only actionable rows show the action label. Godot waits for completion before enabling the action. |
 
 Markdown supports headings, bold, italic, strike, inline code, explicit http and https links, lists, quotes, fenced code, rules and simple pipe tables. Task markers are text. Missing: images, math, emoji codes, bare links and highlighting inside fenced code.
 
@@ -66,24 +66,24 @@ Markdown supports headings, bold, italic, strike, inline code, explicit http and
 | --- | --- | --- | --- |
 | `Table` | columns | Full | Pages of ten rows. Cells accept text, a component or a list of components. |
 | `Col` | label, data, type? | Full | `number` aligns right, which React does not do. `action` has no effect in either. |
-| `EditableTable` | name, columns `{type, key, header, width, options}`, data `{id, values}` | Partial | Text, number and select edits survive appended rows. Edits follow cell positions, not reordered row ids. Dates and links use text boxes. Read edits with `get_form_values()` or submit a `Form`. There is no standalone save or reset bar. |
+| `EditableTable` | name, columns `{type, key, header, width, options}`, data `{id, values}` | Full | Editors follow row ids and column keys. Text, number, select, date and URL cells support Save Changes and Reset to the last save. When embedded in a Godot form, submit the parent instead. Enter saves and moves down, Tab and Shift+Tab move across, Up and Down move between rows, and Escape restores the value the cell had when it got focus. |
 | `BarChart` | labels, series, variant?, xLabel?, yLabel?, height? | Full | Grouped or stacked, including negative values. |
 | `LineChart` | labels, series, variant?, xLabel?, yLabel?, height? | Full | Straight, natural or step curves. |
 | `AreaChart` | labels, series, variant?, xLabel?, yLabel?, height? | Full | Missing observations break the filled area. |
 | `HorizontalBarChart` | labels, series, variant?, xLabel?, yLabel? | Full | Category names and axis titles have separate space. |
-| `RadarChart` | labels, series | Partial | No tooltip. Draws nothing with fewer than three labels. See the shared chart notes. |
-| `Series` | category, values | Partial | Missing samples leave gaps on line and area charts. Radar still treats them as zero. |
+| `RadarChart` | labels, series | Full | One or two spokes work while streaming. Hover shows the values on the nearest spoke. |
+| `Series` | category, values | Full | Missing samples leave gaps, including across the last and first spokes of a radar chart. Zero is a sample. |
 | `PieChart` | labels, values, variant?, appearance? | Full | |
 | `RadialChart` | labels, values | Full | |
 | `SingleStackedBarChart` | labels, values | Full | |
 | `Slice` | category, value | Full | Dynamic slices can supply both labels and values. |
-| `ScatterChart` | datasets, xLabel?, yLabel? | Partial | No tooltip. The axes always include zero. |
+| `ScatterChart` | datasets, xLabel?, yLabel? | Full | Domains fit the data without forcing zero. The nearest point shows its series and both labeled coordinates. Coordinates convert like React UI's toChartNumber: padded number text, exponents, hex and booleans count, and a point waits until both x and y are present. |
 | `ScatterSeries` | name, points | Full | |
-| `Point` | x, y, z? | Partial | Numeric text from state is converted. `z` sets the dot size and assumes a range of 0 to 100. |
+| `Point` | x, y, z? | Full | Both coordinates must arrive. Like React UI 0.20.3, the chart keeps `z` but draws uniform dots by default. Set `OpenUIChart.scale_scatter_bubbles` in Godot to show positive `z` as bubble sizes. |
 
 Shared chart notes, for the five charts that take `series`:
 
-* Bar, line and area tooltips distinguish `null` from zero.
+* Bar, line, area and radar tooltips distinguish `null` from zero. [Chart tests](../tests/test_chart_parity.gd) also exercise scatter domains and hit testing.
 * Charts accept `Series("Sales", orders.sales)` or query rows such as `AreaChart(report.columns, report.results)`. For `["Day", "Sales"]` and `[["Mon", 12], ["Tue", null]]`, the first column supplies the labels and Tuesday has no observation.
 * Legends include named single series. Long legends fit as many rows as the chart height allows.
 
@@ -93,29 +93,29 @@ Shared chart notes, for the five charts that take `series`:
 | --- | --- | --- | --- |
 | `Form` | name, buttons, fields | Full | |
 | `FormControl` | label, input, hint? | Full | Marks required fields and replaces the hint with any error. |
-| `Input` | name, placeholder?, type?, rules?, value? `$` | Partial | `type` hides passwords and picks the mobile keyboard. It does not limit what can be typed. See the shared field notes. |
-| `TextArea` | name, placeholder?, rows?, rules?, value? `$` | Partial | See the shared field notes. |
-| `Select` | name, items, placeholder?, rules?, value? `$`, size? | Partial | See the shared field notes. |
+| `Input` | name, placeholder?, type?, rules?, value? `$` | Full | Number fields filter text and withhold incomplete numbers. Password fields mask text. The type selects the mobile keyboard. |
+| `TextArea` | name, placeholder?, rows?, rules?, value? `$` | Full | Applying a streamed value does not count as typing. |
+| `Select` | name, items, placeholder?, rules?, value? `$`, size? | Full | Skips empty values and falls back to the value for a missing label. |
 | `SelectItem` | value, label | Full | |
-| `DatePicker` | name, mode?, rules?, value? `$` | Partial | Single and range modes work through text boxes with a popup calendar each. Values are ISO text where React uses `Date` objects. Typed text is not checked. See the shared field notes. |
+| `DatePicker` | name, mode?, rules?, value? `$` | Partial | Single and range modes validate typed dates, including leap days, and order reversed ranges. Values are ISO text where React uses `Date` objects. |
 | `Slider` | name, variant, min, max, step?, defaultValue?, label?, rules?, value? `$` | Partial | A pair of values produces two native sliders instead of one track with two handles. See the shared field notes. |
-| `CheckBoxGroup` | name, items, rules?, value? `$` | Partial | Bound maps use `defaultChecked` for absent items. See the shared field notes. |
+| `CheckBoxGroup` | name, items, rules?, value? `$` | Full | Absent items use `defaultChecked` without writing back into the binding. |
 | `CheckBoxItem` | label, description, name, defaultChecked? | Full | |
-| `RadioGroup` | name, items, defaultValue?, rules?, value? `$` | Partial | See the shared field notes. |
+| `RadioGroup` | name, items, defaultValue?, rules?, value? `$` | Full | A reset displays the default again. |
 | `RadioItem` | label, description, value | Full | |
-| `SwitchGroup` | name, items, variant?, value? `$` | Partial | Same notes as `CheckBoxGroup`. |
+| `SwitchGroup` | name, items, variant?, value? `$` | Full | As with `CheckBoxGroup`, an edit writes the complete set of toggles. |
 | `SwitchItem` | label?, description?, name, defaultChecked? | Full | |
-| `Chips` | name, type, items, rules?, defaultValue? | Partial | Single and multiple work. See the shared field notes. |
+| `Chips` | name, type, items, rules?, defaultValue? | Full | Single and multiple choices preserve cleared selections. |
 | `ChipItem` | value, label, icon?, disabled? | Full | |
-| `OptionCards` | name, type, items, rules?, defaultValue? | Partial | Single and multiple work. See the shared field notes. |
-| `OptionCard` | value, title, subtitle?, topContent?, disabled? | Full | |
+| `OptionCards` | name, type, items, rules?, defaultValue? | Full | Single and multiple selections respect disabled items and defaults. Rows follow React UI: up to three cards per row without a lone last card, two columns under 768 px and one under 480 px, with equal widths and heights in a row. |
+| `OptionCard` | value, title, subtitle?, topContent?, disabled? | Full | Icon in a small tile or a 72 px image on top, then the title and a muted subtitle as inline markdown, aligned to the start. Disabled cards are dimmed. |
 
 Shared field notes:
 
 * Literal values seed fields at completion. User edits take priority over later defaults.
-* If a bound value is null, Godot writes its field default to state on completion. React only displays it.
+* If a bound value is null, the form displays and submits the default without writing to the variable. A user edit writes the binding.
 * Text fields validate on blur. Choice fields validate on change. A primary submit checks the form.
-* Fields stay editable during streaming. React disables them. This is a deliberate difference.
+* Fields lock while streaming, except the date picker, matching the reference. The renderer preserves edits when more content arrives.
 
 ### Buttons
 
@@ -136,23 +136,32 @@ Shared field notes:
 | `ImageTextLarge` | src, alt?, title, subtitle?, bold | Full | `bold` has no effect in either. |
 | `MetricIndicatorInline` | value, subtext?, trend? | Full | |
 | `MetricIndicatorWithStrikethrough` | value, subtext?, previousValue?, trend? | Full | |
-| `SnippetCardBlock` | items, layout, responsive, action?, gap? | Partial | Grid only, as in React. See the shared card notes. |
+| `SnippetCardBlock` | items, layout, responsive, action?, gap? | Full | Grid only, as in React. A clickable snippet without a value shows a chevron. |
 | `SnippetCardItem` | id?, lhs, rhs? | Full | |
-| `OverviewCardBlock` | items, layout, responsive, action?, gap? | Partial | See the shared card notes. |
+| `OverviewCardBlock` | items, layout, responsive, action?, gap? | Full | See the shared card notes. |
 | `OverviewCardItem` | id?, top, bottom? | Full | |
-| `ContextCardBlock` | items, layout, responsive, action?, gap? | Partial | See the shared card notes. |
+| `ContextCardBlock` | items, layout, responsive, action?, gap? | Full | Links act independently of the surrounding card. |
 | `ContextCardItem` | id?, title, body?, bgColor?, bgImageSrc?, bgImageAlt? | Full | `gray` uses the theme's inset card color. |
-| `CompositeCardBlock` | items, layout, responsive, action?, gap? | Partial | See the shared card notes. |
-| `CompositeCardItem` | id?, header?, body, footer? `{price, button}` | Partial | All props work. React also shrinks text, charts and lists inside the card. Godot does not. |
-| `VisualCardBlock` | items, layout, responsive, action?, gap? | Partial | See the shared card notes. |
+| `CompositeCardBlock` | items, layout, responsive, action?, gap? | Full | See the shared card notes. |
+| `CompositeCardItem` | id?, header?, body, footer? `{price, button}` | Full | Compact text, charts, lists, tags and buttons leave the shared source elements unchanged. |
+| `VisualCardBlock` | items, layout, responsive, action?, gap? | Full | See the shared card notes. |
 | `VisualCardItem` | body, id?, bgImageSrc?, tag?, bgImageAlt? | Full | |
 
 Shared card notes:
 
 * Responsive grids fit up to three columns for overview, context and visual cards. Gaps accept numbers, pixels or theme tokens.
 * `@ToAssistant` keeps the original context and adds the selected item details. These vary by card and include labels, metrics, images or footer values.
-* Cards accept keyboard activation after streaming. A mouse press activates the card immediately rather than waiting for release. A footer button runs its own action.
-* Nested visual panels, images and tags pass clicks to the card. If a context card body contains a Markdown link, the entire text area keeps its clicks so the link cannot also activate the card.
+* A card accepts keyboard activation after streaming. A pointer press must end on the same card. Releasing outside cancels it.
+* Nested panels, images, tags and plain text pass clicks to the card. A Markdown link or footer button runs only its own action.
+
+### Remaining differences
+
+These eight partial components are usable. The remaining work has different priorities:
+
+* **Rules on ranges:** `min` and `max` read a range the way lang-core does, with JavaScript's parseFloat, so they check its first value.
+* **Keep native for now:** `DatePicker` sends calendar dates as ISO strings, which serialize without a timezone conversion. `Slider` uses two keyboard accessible controls for ranges. Neither blocks a form submission.
+* **Keep explicit platform limits:** `Separator` cannot convey a decorative screen reader role on Godot 4.3. `Stack` and `Card` distribute space but cannot align arbitrary controls on a shared text baseline. Replacing the native layout system for that edge case would affect every streamed answer.
+* **Prioritize if models send rich documents:** `TextContent` and `MarkDownRenderer` share a Markdown subset. `CodeBlock` has one general highlighter. These gaps matter more for tutorials and technical answers than for the shop or dashboard. Test richer formatting against actual outputs before expanding the parser.
 
 ## Language
 

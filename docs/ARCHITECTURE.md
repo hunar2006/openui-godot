@@ -7,7 +7,7 @@
 1. **Read.** `OpenUIChatClient` buffers bytes through a newline so a split UTF 8 character survives. It joins the text events in one network read before calling `set_text`. Replay takes the same path from text to controls.
 2. **Parse.** `OpenUIStreamParser` caches completed statements. It closes open brackets and strings only for the current parse. A changed prefix starts over. `OpenUIParser` assigns stable ids to component calls, resolves references and records errors without dropping valid siblings.
 3. **Resolve.** `OpenUIMaterializer` maps positional arguments using the library schema. It keeps expressions that need live data for `OpenUIEvaluator`. A stream can reuse a resolved statement only if its dependencies are complete and valid. Treat parse results as read only.
-4. **Render.** The renderer combines queued updates. `OpenUIRenderContext` matches children by component id and occurrence. A builder creates a control once, then updates it in place. A change of type or layout variant can require a new control. The pending tail can grow without restarting a chart animation or overwriting a field edit.
+4. **Render.** The renderer combines queued updates. `OpenUIRenderContext` matches children by component id and occurrence. Tabs use their `value` and nested inline calls use their position relative to their parent, so moving a tab keeps its controls. Editable cells follow row id and column key. A change of type or layout variant can require a new control.
 5. **Interact.** Bindings write to `OpenUIStore`. A state change can pick a different root or update existing props without parsing the source again. Buttons run action steps in order. A failed mutation stops the sequence.
 
 ## What the host owns

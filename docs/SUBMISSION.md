@@ -8,7 +8,7 @@
 
 **Repo:** https://github.com/hunar2006/openui-godot
 
-**Demo video:** (add the YouTube or Loom link)
+**Play in the browser:** [Mira's shop](https://hunar2006.github.io/openui-godot/) or [the streaming dashboard](https://hunar2006.github.io/openui-godot/#chat). No installation or API key required.
 
 ## Install
 

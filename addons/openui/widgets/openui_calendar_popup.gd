@@ -11,6 +11,14 @@ var _title: Label
 var _grid: GridContainer
 
 
+## Shared by typed DatePicker entries and editable date cells.
+static func valid_day(year: int, month: int, day: int) -> bool:
+	if year < 1 or year > 9999 or month < 1 or month > 12:
+		return false
+	var leap := (year % 4 == 0 and year % 100 != 0) or year % 400 == 0
+	return day >= 1 and day <= [31, 29 if leap else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+
+
 ## Opens a calendar next to [param anchor] and calls [param on_pick].
 static func open(anchor: Control, current: String, on_pick: Callable) -> OpenUICalendarPopup:
 	var popup := OpenUICalendarPopup.new()

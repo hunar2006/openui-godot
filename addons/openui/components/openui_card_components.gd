@@ -208,7 +208,7 @@ class MetricBuilder extends OpenUIComponentBuilder:
 
 ## Adds the clicked item to a block action, like the React library's
 ## withItemContext: ToAssistant steps get "Selected item: {...}" appended.
-static func with_item_context(action: Variant, item: Dictionary) -> Variant:
+static func with_item_context(action: Variant, item: Dictionary, label := "") -> Variant:
 	var context := {}
 	for k in item:
 		if item[k] != null:
@@ -223,10 +223,98 @@ static func with_item_context(action: Variant, item: Dictionary) -> Variant:
 				var existing: Variant = step.get("context")
 				step["context"] = suffix if existing == null else (existing if existing is String else JSON.stringify(existing)) + "\n" + suffix
 		return plan
-	return {"steps": [{"type": "continue_conversation", "message": str(context.get("itemTitle", "")), "context": "Selected item: " + JSON.stringify(context, "", false)}]}
+	return {"steps": [{"type": "continue_conversation", "message": label, "context": "Selected item: " + JSON.stringify(context, "", false)}]}
+
+
+## Set while the left button is down on a card that can be activated.
+const PRESSED_META := &"openui_pressed"
+## Container widths where the React card blocks drop to two and one columns.
+const TWO_COLUMN_WIDTH := 768.0
+const ONE_COLUMN_WIDTH := 480.0
+
+
+## Card grid with the React row rules: a row always fills the width, and a
+## lone last card is avoided when three columns fit.
+class CardGrid extends Container:
+	var max_columns := 3
+	var responsive := true
+	var gap := 0
+
+	## Cards per row for [param count] cards, at most [param columns] each.
+	static func row_sizes(count: int, columns: int) -> Array[int]:
+		var out: Array[int] = []
+		var left := count
+		if columns == 3 and count > 1 and count % 3 == 1:
+			left -= 4
+		while left >= columns:
+			out.append(columns)
+			left -= columns
+		if columns == 3 and count > 1 and count % 3 == 1:
+			out.append_array([2, 2])
+		elif left > 0:
+			out.insert(ceili(out.size() / 2.0) if columns == 3 else out.size(), left)
+		return out
+
+	func _cards() -> Array[Control]:
+		var out: Array[Control] = []
+		for c in get_children():
+			if c is Control and c.visible and not c.is_set_as_top_level():
+				out.append(c)
+		return out
+
+	func _widest(cards: Array[Control]) -> float:
+		var out := 0.0
+		for c in cards:
+			out = maxf(out, c.get_combined_minimum_size().x)
+		return out
+
+	func _columns(widest: float) -> int:
+		# A width of zero means no layout has happened yet.
+		if not responsive or size.x <= 0.0:
+			return max_columns
+		var columns := max_columns
+		if size.x <= OpenUICardComponents.TWO_COLUMN_WIDTH:
+			columns = 1 if size.x <= OpenUICardComponents.ONE_COLUMN_WIDTH else mini(columns, 2)
+		while columns > 1 and (size.x - gap * (columns - 1)) / columns < widest:
+			columns -= 1
+		return columns
+
+	## Places the cards when asked to and returns the height of all rows.
+	func _layout(place: bool) -> float:
+		var cards := _cards()
+		var index := 0
+		var y := 0.0
+		for count in row_sizes(cards.size(), _columns(_widest(cards))):
+			var row := cards.slice(index, index + count)
+			index += count
+			var height := 0.0
+			for c in row:
+				height = maxf(height, c.get_combined_minimum_size().y)
+			if place:
+				var width := maxf(0.0, (size.x - gap * (count - 1)) / count)
+				for i in count:
+					fit_child_in_rect(row[i], Rect2(i * (width + gap), y, width, height))
+			y += height + gap
+		return maxf(0.0, y - gap)
+
+	func _get_minimum_size() -> Vector2:
+		var cards := _cards()
+		var widest := _widest(cards)
+		var columns := 1 if responsive else mini(max_columns, cards.size())
+		return Vector2(widest * columns + gap * maxi(0, columns - 1), _layout(false))
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_SORT_CHILDREN:
+			_layout(true)
+		elif what == NOTIFICATION_RESIZED:
+			# Fewer columns need more height.
+			update_minimum_size()
 
 
 class CardBlockBuilder extends OpenUIComponentBuilder:
+	## Carousel card widths, wide then narrow, from the React styles.
+	const CAROUSEL_WIDTHS := {"OverviewCardBlock": [240, 200], "CompositeCardBlock": [320, 280], "VisualCardBlock": [320, 280]}
+
 	var default_layout := "grid"
 	var columns := 2
 
@@ -241,66 +329,139 @@ class CardBlockBuilder extends OpenUIComponentBuilder:
 			var scroll := ScrollContainer.new()
 			scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 			scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			scroll.follow_focus = true
+			scroll.set_meta(&"openui_widths", CAROUSEL_WIDTHS.get(ctx.current.get("typeName"), [280, 240]))
 			var row := HBoxContainer.new()
 			row.name = "Items"
 			scroll.add_child(row)
+			scroll.resized.connect(_resize_carousel.bind(scroll))
 			return scroll
-		var grid := GridContainer.new()
+		var grid := CardGrid.new()
 		grid.name = "Items"
-		grid.columns = columns
-		grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.max_columns = columns
 		var holder := MarginContainer.new()
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		holder.add_child(grid)
-		holder.resized.connect(_resize_grid.bind(holder, grid))
 		return holder
 
-	func _resize_grid(holder: Control, grid: GridContainer) -> void:
-		var available := maxi(1, int(holder.size.x / 220.0)) if holder.get_meta(&"responsive", true) else columns
-		grid.columns = mini(columns, available)
+	func _resize_carousel(scroll: Control) -> void:
+		var widths: Array = scroll.get_meta(&"openui_widths")
+		var narrow: bool = scroll.get_meta(&"responsive", true) and scroll.size.x > 0.0 and scroll.size.x <= OpenUICardComponents.ONE_COLUMN_WIDTH
+		for c in scroll.get_node("Items").get_children():
+			(c as Control).custom_minimum_size.x = widths[1 if narrow else 0]
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var items := node.get_node("Items") as Container
 		var gap_value: Variant = props.get("gap")
 		if gap_value is String and gap_value.ends_with("px") and gap_value.trim_suffix("px").is_valid_float():
 			gap_value = clampf(gap_value.to_float(), 0.0, 512.0)
-		var gap := int(gap_value) if OpenUIValues.is_number(gap_value) else ctx.gap(gap_value if gap_value is String else "s")
-		if items is GridContainer:
-			items.add_theme_constant_override("h_separation", gap)
-			items.add_theme_constant_override("v_separation", gap)
-			node.set_meta(&"responsive", props.get("responsive") != false)
-			_resize_grid(node, items)
+		var gap := int(gap_value) if OpenUIValues.is_number(gap_value) else ctx.gap(gap_value if gap_value is String else "m")
+		var responsive: bool = props.get("responsive") != false
+		ctx.sync_children(items, props.get("items"))
+		if items is CardGrid:
+			var grid := items as CardGrid
+			if grid.gap != gap or grid.responsive != responsive:
+				grid.gap = gap
+				grid.responsive = responsive
+				grid.update_minimum_size()
+				grid.queue_sort()
 		else:
 			items.add_theme_constant_override("separation", gap)
-		ctx.sync_children(items, props.get("items"))
-		var action: Variant = null if ctx.streaming else props.get("action")
+			node.set_meta(&"responsive", responsive)
+			_resize_carousel(node)
+		var action: Variant = props.get("action")
+		if ctx.streaming or not OpenUIValues.truthy(action):
+			action = null
 		var i := 0
 		for c in items.get_children():
 			var item := c as Control
-			item.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			if items is HBoxContainer:
-				item.custom_minimum_size.x = 240
+			item.size_flags_horizontal = Control.SIZE_FILL
 			item.set_meta(&"openui_block_action", action)
 			item.set_meta(&"openui_index", i)
 			item.set_meta(&"openui_form", ctx.current_form())
 			item.focus_mode = Control.FOCUS_ALL if action != null else Control.FOCUS_NONE
 			item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if action != null else Control.CURSOR_ARROW
+			if item.has_meta(&"openui_chevron"):
+				# A snippet shows its value in place of the chevron.
+				var item_props := OpenUICardComponents._props(item.get_meta(&"openui_item", {}))
+				(item.get_meta(&"openui_chevron") as Control).visible = action != null and item_props.get("rhs") == null
 			if not item.has_meta(&"openui_click"):
 				item.set_meta(&"openui_click", true)
 				item.gui_input.connect(_on_item_input.bind(item, ctx))
+				item.focus_entered.connect(item.queue_redraw)
+				item.focus_exited.connect(item.queue_redraw)
+				item.draw.connect(_draw_focus.bind(item))
 			i += 1
 
+	func _draw_focus(item: Control) -> void:
+		if item.has_focus():
+			item.draw_style_box(item.get_theme_stylebox(&"focus", &"Button"), Rect2(Vector2.ZERO, item.size))
+
+	## A click is a press and a release on the same card, as in a browser.
+	## Godot sends the release to the control that took the press, so only the
+	## release position has to be checked.
 	func _on_item_input(event: InputEvent, item: Control, ctx: OpenUIRenderContext) -> void:
-		var clicked: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
-		if not clicked and not (item.has_focus() and event.is_action_pressed("ui_accept")):
-			return
 		var action: Variant = OpenUIComponentBuilder.meta(item, &"openui_block_action")
-		if action == null:
+		var activated := false
+		if event is InputEventMouseButton:
+			var mouse := event as InputEventMouseButton
+			if mouse.button_index != MOUSE_BUTTON_LEFT:
+				return
+			if mouse.pressed:
+				item.set_meta(OpenUICardComponents.PRESSED_META, action != null)
+				return
+			activated = item.get_meta(OpenUICardComponents.PRESSED_META, false) and not mouse.canceled and Rect2(Vector2.ZERO, item.size).has_point(mouse.position)
+			item.set_meta(OpenUICardComponents.PRESSED_META, false)
+		else:
+			activated = item.has_focus() and event.is_action_pressed("ui_accept")
+		if not activated or action == null:
 			return
-		var context := OpenUICardComponents._item_context(item.get_meta(&"openui_item", {}), item.get_meta(&"openui_index", 0))
-		var title := OpenUIValues.display(context.get("itemTitle", context.get("itemHeaderTitle", context.get("itemBody"))))
+		var element: Dictionary = item.get_meta(&"openui_item", {})
+		var context := OpenUICardComponents._item_context(element, item.get_meta(&"openui_index", 0))
+		var label := ""
+		for key in ["itemTitle", "itemHeaderTitle", "itemHeaderAlt", "itemBody" if element.get("typeName") == "VisualCardItem" else "", "itemTag", "itemId"]:
+			if label == "":
+				label = OpenUIValues.display(context.get(key))
+		if label == "":
+			label = "%s card %d" % [str(element.get("typeName", "")).trim_suffix("CardItem"), int(context["itemIndex"]) + 1]
 		item.accept_event()
-		ctx.trigger(title, OpenUICardComponents.with_item_context(action, context), item.get_meta(&"openui_form", ""), false)
+		ctx.trigger(label, OpenUICardComponents.with_item_context(action, context, label), item.get_meta(&"openui_form", ""), false)
+
+
+## A copy of an element with some props replaced. Elements are cached between
+## renders, so they are never changed in place.
+static func with_props(element: Variant, overrides: Dictionary) -> Variant:
+	if not OpenUIValues.is_element(element):
+		return element
+	var copy: Dictionary = element.duplicate()
+	copy["props"] = element["props"].duplicate()
+	copy["props"].merge(overrides, true)
+	return copy
+
+
+## The chevron of a clickable card. The card block decides when it shows.
+static func _add_chevron(panel: Control, parent: Node) -> void:
+	var chevron := OpenUIContentComponents.make_label(&"OpenUIMuted", false)
+	chevron.name = "Chevron"
+	OpenUIIcons.use_icon_font(chevron)
+	chevron.text = OpenUIIcons.glyph("chevron-right")
+	chevron.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	chevron.visible = false
+	parent.add_child(chevron)
+	panel.set_meta(&"openui_chevron", chevron)
+
+
+## Top row of a card. It takes the spare height, which keeps the rest of the
+## card at the bottom when cards in a row differ in height.
+static func _top_row(panel: Control, col: Node, ctx: OpenUIRenderContext) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.name = "TopRow"
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.add_theme_constant_override("separation", ctx.gap("s"))
+	col.add_child(row)
+	_slot(row, "Top", true)
+	_add_chevron(panel, row)
+	return row
 
 
 static func _item_panel(variation: StringName = &"OpenUICardSunk") -> PanelContainer:
@@ -373,13 +534,20 @@ class SnippetCardItemBuilder extends OpenUIComponentBuilder:
 		row.add_theme_constant_override("h_separation", ctx.gap("s"))
 		panel.add_child(row)
 		OpenUICardComponents._slot(row, "Left", true)
-		OpenUICardComponents._slot(row, "Right").alignment = BoxContainer.ALIGNMENT_CENTER
+		(row.get_node("Left") as Control).size_flags_stretch_ratio = 2.0
+		OpenUICardComponents._slot(row, "Right", true).alignment = BoxContainer.ALIGNMENT_CENTER
+		OpenUICardComponents._add_chevron(panel, row)
+		(row.get_node("Chevron") as Control).size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		return panel
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		node.set_meta(&"openui_item", ctx.current)
 		ctx.sync_child(node.get_node("Row/Left"), props.get("lhs"))
-		ctx.sync_child(node.get_node("Row/Right"), props.get("rhs"))
+		var right := node.get_node("Row/Right") as Control
+		right.visible = props.get("rhs") != null
+		ctx.sync_child(right, OpenUICardComponents.with_props(props.get("rhs"), {"size": "xs"}))
+		for l in right.find_children("*", "Label", true, false):
+			(l as Label).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 
 class OverviewCardItemBuilder extends OpenUIComponentBuilder:
@@ -389,13 +557,13 @@ class OverviewCardItemBuilder extends OpenUIComponentBuilder:
 		col.name = "Col"
 		col.add_theme_constant_override("separation", ctx.gap("s"))
 		panel.add_child(col)
-		OpenUICardComponents._slot(col, "Top")
+		OpenUICardComponents._top_row(panel, col, ctx)
 		OpenUICardComponents._slot(col, "Bottom")
 		return panel
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		node.set_meta(&"openui_item", ctx.current)
-		ctx.sync_child(node.get_node("Col/Top"), props.get("top"))
+		ctx.sync_child(node.get_node("Col/TopRow/Top"), props.get("top"))
 		ctx.sync_child(node.get_node("Col/Bottom"), props.get("bottom"))
 
 
@@ -429,12 +597,19 @@ class ContextCardItemBuilder extends OpenUIComponentBuilder:
 		col.name = "Col"
 		col.add_theme_constant_override("separation", ctx.gap("xs"))
 		panel.add_child(col)
+		var top := OpenUICardComponents._top_row(panel, col, ctx).get_node("Top")
 		var title := OpenUIContentComponents.make_label(&"OpenUIMuted")
 		title.name = "Title"
-		col.add_child(title)
-		OpenUICardComponents._slot(col, "TitleTag")
+		top.add_child(title)
+		OpenUICardComponents._slot(top, "TitleTag")
 		var body := OpenUIContentComponents.make_rich_text(&"OpenUITextLargeHeavy", ctx)
 		body.name = "Body"
+		# Text can be clicked to select it, but Tab goes from card to card.
+		body.focus_mode = Control.FOCUS_CLICK
+		# Clicks pass through to the card. A link gets the release first and
+		# cancels the card's click.
+		body.mouse_filter = Control.MOUSE_FILTER_PASS
+		body.meta_clicked.connect(func(_meta: Variant) -> void: panel.set_meta(OpenUICardComponents.PRESSED_META, false))
 		col.add_child(body)
 		return panel
 
@@ -442,18 +617,30 @@ class ContextCardItemBuilder extends OpenUIComponentBuilder:
 		var t: Variant = props.get("title")
 		node.theme_type_variation = &"OpenUICardSunk" if str_prop(props, "bgColor") == "gray" else &"OpenUICard"
 		node.set_meta(&"openui_item", ctx.current)
-		var title := node.get_node("Col/Title") as Label
+		var title := node.get_node("Col/TopRow/Top/Title") as Label
 		title.visible = t is String
 		title.text = t if t is String else ""
-		ctx.sync_child(node.get_node("Col/TitleTag"), t if OpenUIValues.is_element(t) else null)
+		ctx.sync_child(node.get_node("Col/TopRow/Top/TitleTag"), OpenUICardComponents.with_props(t, {"size": "sm"}) if OpenUIValues.is_element(t) else null)
 		var body := node.get_node("Col/Body") as RichTextLabel
 		OpenUIContentComponents.set_markdown(body, str_prop(props, "body"))
-		# A link owns its click. Ordinary text passes clicks to the card.
-		body.mouse_filter = Control.MOUSE_FILTER_STOP if body.text.contains("[url") else Control.MOUSE_FILTER_PASS
+		body.visible = body.text != ""
 		OpenUICardComponents._set_background(node, props.get("bgImageSrc"), props.get("bgImageAlt"))
 
 
 class CompositeCardItemBuilder extends OpenUIComponentBuilder:
+	## Props the React library forces on body content to keep cards compact.
+	const COMPACT := {
+		"Text": {"size": "xs"}, "BoldText": {"size": "xs"},
+		"AreaChart": {"height": 180}, "BarChart": {"height": 180}, "LineChart": {"height": 180},
+		"ListBlock": {"size": "small"}, "TagBlock": {"size": "sm"}, "Button": {"size": "small"},
+		"EntityList": {"size": "small", "header": null, "footer": null},
+	}
+
+	static func _compact(element: Variant) -> Variant:
+		if not OpenUIValues.is_element(element) or not COMPACT.has(element["typeName"]):
+			return element
+		return OpenUICardComponents.with_props(element, COMPACT[element["typeName"]])
+
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
 		var panel := OpenUICardComponents._item_panel(&"OpenUICard")
 		var col := VBoxContainer.new()
@@ -464,35 +651,37 @@ class CompositeCardItemBuilder extends OpenUIComponentBuilder:
 		var body := OpenUICardComponents._slot(col, "Body")
 		body.add_theme_constant_override("separation", ctx.gap("s"))
 		body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var footer := HBoxContainer.new()
+		var footer := VBoxContainer.new()
 		footer.name = "Footer"
+		footer.add_theme_constant_override("separation", ctx.gap("s"))
 		col.add_child(footer)
-		OpenUICardComponents._slot(footer, "Price", true)
-		OpenUICardComponents._slot(footer, "Button").alignment = BoxContainer.ALIGNMENT_CENTER
+		OpenUICardComponents._slot(footer, "Price")
+		OpenUICardComponents._slot(footer, "Button")
 		return panel
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		node.set_meta(&"openui_item", ctx.current)
-		ctx.sync_child(node.get_node("Col/Header"), props.get("header"))
-		ctx.sync_children(node.get_node("Col/Body"), props.get("body"))
-		var footer: Variant = props.get("footer")
-		var f: Dictionary = footer if footer is Dictionary else {}
-		ctx.sync_child(node.get_node("Col/Footer/Price"), f.get("price"))
-		ctx.sync_child(node.get_node("Col/Footer/Button"), f.get("button"))
-		(node.get_node("Col/Footer") as Control).visible = not f.is_empty()
+		var header := node.get_node("Col/Header") as Control
+		header.visible = props.get("header") != null
+		ctx.sync_child(header, props.get("header"))
+		var body := node.get_node("Col/Body")
+		ctx.sync_children(body, array_prop(props, "body").map(_compact))
+		var f: Dictionary = props["footer"] if props.get("footer") is Dictionary else {}
+		for part: String in ["Price", "Button"]:
+			var slot := node.get_node("Col/Footer/" + part) as Control
+			var element: Variant = f.get(part.to_lower())
+			slot.visible = element != null
+			ctx.sync_child(slot, element if part == "Price" else _compact(element))
+		(node.get_node("Col/Footer") as Control).visible = f.get("price") != null or f.get("button") != null
 
 
 class VisualCardItemBuilder extends OpenUIComponentBuilder:
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
-		var panel := OpenUICardComponents._image_panel(200)
+		var panel := OpenUICardComponents._image_panel(280.0)
 		var col := VBoxContainer.new()
 		col.name = "Col"
 		panel.add_child(col)
-		OpenUICardComponents._slot(col, "Tag")
-		var spacer := Control.new()
-		spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_child(spacer)
+		OpenUICardComponents._top_row(panel, col, ctx)
 		var body_panel := PanelContainer.new()
 		body_panel.name = "BodyPanel"
 		body_panel.mouse_filter = Control.MOUSE_FILTER_PASS
@@ -503,6 +692,6 @@ class VisualCardItemBuilder extends OpenUIComponentBuilder:
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		node.set_meta(&"openui_item", ctx.current)
-		ctx.sync_child(node.get_node("Col/Tag"), props.get("tag"))
+		ctx.sync_child(node.get_node("Col/TopRow/Top"), OpenUICardComponents.with_props(props.get("tag"), {"size": "sm"}))
 		ctx.sync_child(node.get_node("Col/BodyPanel/Body"), props.get("body"))
 		OpenUICardComponents._set_background(node, props.get("bgImageSrc"), props.get("bgImageAlt"))

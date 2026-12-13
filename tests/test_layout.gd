@@ -14,7 +14,10 @@ func run(runner: Object) -> void:
 	_test_tabs_streaming_and_clicks()
 	_test_accordion_single_open_and_streaming()
 	_test_steps_item_links()
+	await _test_distributed_spacing()
 	await _test_card_activation()
+	await _test_card_layout()
+	await _test_card_content()
 	await _test_carousel_nav()
 	await _test_modal_scroll_and_dismiss()
 
@@ -40,6 +43,30 @@ func _find(node: Node, cls: String, text := "") -> Node:
 		if text == "" or (c.get("text") != null and str(c.get("text")).contains(text)):
 			return c
 	return null
+
+
+func _test_distributed_spacing() -> void:
+	var r := _renderer()
+	for container in ["Stack", "Card"]:
+		for mode in ["between", "around", "evenly"]:
+			var args := ', "clear"' if container == "Card" else ""
+			r.set_text('root = %s([Button("A"), Button("A much wider label"), Button("OK")]%s, "row", "none", "center", "%s")' % [container, args, mode], true)
+			r.render_now()
+			await tree.process_frame
+			await tree.process_frame
+			var buttons := r.find_children("*", "Button", true, false)
+			var first := buttons[0] as Button
+			var middle := buttons[1] as Button
+			var last := buttons[2] as Button
+			var left := first.position.x
+			var right := (first.get_parent() as Control).size.x - last.get_rect().end.x
+			var gap := middle.position.x - first.get_rect().end.x
+			var gap2 := last.position.x - middle.get_rect().end.x
+			var factor: float = {"between": 0.0, "around": 0.5, "evenly": 1.0}[mode]
+			t.check(gap > 0 and absf(gap - gap2) < 2 and absf(left - right) < 2 and absf(left - gap * factor) < 2,
+					"%s distributes free space for %s regardless of button widths" % [container, mode],
+					str([left, gap, gap2, right]))
+	_done(r)
 
 
 func _accordion_headers(r: OpenUIRenderer) -> Array[Button]:
@@ -185,13 +212,17 @@ func _click(control: Control) -> void:
 	viewport.push_input(motion, true)
 	if control is BaseButton:
 		t.check(control.is_hovered(), "the simulated pointer reaches the footer button")
-	for pressed in [true, false]:
-		var event := InputEventMouseButton.new()
-		event.position = center
-		event.global_position = center
-		event.button_index = MOUSE_BUTTON_LEFT
-		event.pressed = pressed
-		viewport.push_input(event, true)
+	_mouse(viewport, center, true)
+	_mouse(viewport, center, false)
+
+
+func _mouse(viewport: Viewport, at: Vector2, pressed: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.position = at
+	event.global_position = at
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = pressed
+	viewport.push_input(event, true)
 
 
 func _test_card_activation() -> void:
@@ -222,6 +253,18 @@ func _test_card_activation() -> void:
 	t.check(messages.size() == 1 and messages[0][0] == "Details" and messages[0][1].begins_with("Trip\nSelected item: ") and
 			JSON.parse_string(messages[0][1].trim_prefix("Trip\nSelected item: ")) == expected,
 			"a nested panel click carries visual card details and preserves the original context", str(messages))
+	# Pressing alone does nothing. Releasing elsewhere cancels the click.
+	var inside := body.get_global_rect().get_center()
+	_mouse(viewport, inside, true)
+	t.check(messages.size() == 1, "pressing a card waits for release")
+	_mouse(viewport, card.get_global_rect().end + Vector2(20, 20), false)
+	t.check(messages.size() == 1, "dragging off a card cancels the click")
+	_mouse(viewport, inside, false)
+	t.check(messages.size() == 1, "a stray release does not activate a card")
+	_mouse(viewport, inside, true)
+	_mouse(viewport, card.get_global_rect().position + Vector2(30, 60), false)
+	t.check(messages.size() == 2, "releasing on another part of the same card activates it")
+	messages.resize(1)
 	card.grab_focus()
 	var accept := InputEventAction.new()
 	accept.action = &"ui_accept"
@@ -243,7 +286,114 @@ func _test_card_activation() -> void:
 	messages.clear()
 	_click(_find(r, "Button", "Book") as Control)
 	t.check(messages == [["Book", null]], "a footer button does not also activate the card", str(messages))
+	messages.clear()
+	(_find(r, "Button", "Book") as Control).grab_focus()
+	viewport.push_input(accept, true)
+	var release := accept.duplicate() as InputEventAction
+	release.pressed = false
+	viewport.push_input(release, true)
+	t.check(messages == [["Book", null]], "keyboard activation of a footer button leaves the card alone", str(messages))
+
+	# A link opens on its own. Plain text beside it still activates the card.
+	messages.clear()
+	var urls: Array[String] = []
+	r.url_requested.connect(func(u: String) -> void: urls.append(u))
+	r.set_text('root = ContextCardBlock([ContextCardItem("g", "Guide", "[Reference manual](https://example.com) with plain words after it")], "grid", true, @ToAssistant("Open"))', true)
+	r.render_now()
+	await tree.process_frame
+	await tree.process_frame
+	var rich := _find(r, "RichTextLabel") as RichTextLabel
+	var line := rich.get_global_rect().position + Vector2(0, rich.size.y / 2.0)
+	for pressed: bool in [true, false]:
+		_mouse(viewport, line + Vector2(12, 0), pressed)
+	t.check(urls == ["https://example.com"] and messages.is_empty(), "a link in a card body opens without activating the card", "%s %s" % [urls, messages])
+	for pressed: bool in [true, false]:
+		_mouse(viewport, line + Vector2(rich.get_content_width() - 12, 0), pressed)
+	t.check(urls.size() == 1 and messages.size() == 1, "plain text beside a link activates the card", "%s %s" % [urls, messages])
 	viewport.free()
+
+
+func _test_card_layout() -> void:
+	var r := _renderer()
+	var cards: PackedStringArray = []
+	for i in 5:
+		cards.append('OverviewCardItem(null, Text("text", "Card %d"), MetricIndicatorInline("%d"))' % [i, i])
+	var four := 'root = OverviewCardBlock([%s], "grid", %s)'
+	r.set_text(four % [", ".join(cards.slice(0, 4)), "true"], true)
+	r.render_now()
+	t.check(await _card_rows(r) == [2, 2], "four cards split into two even rows", str(await _card_rows(r)))
+	r.set_text(four % [", ".join(cards), "true"], true)
+	r.render_now()
+	t.check(await _card_rows(r) == [3, 2], "five cards use rows of three and two")
+	r.size.x = 600
+	t.check(await _card_rows(r) == [2, 2, 1], "a narrow grid falls back to two columns")
+	var items := r.find_child("Items", true, false) as Control
+	t.check(absf((items.get_child(4) as Control).size.x - items.size.x) < 2.0, "the odd last card fills its row")
+	r.size.x = 400
+	t.check(await _card_rows(r) == [1, 1, 1, 1, 1], "a phone width grid stacks its cards")
+	r.set_text(four % [", ".join(cards), "false"], true)
+	r.render_now()
+	t.check(await _card_rows(r) == [3, 2], "responsive false keeps the full column count")
+	r.size.x = 900
+	r.set_text('root = OverviewCardBlock([%s], "carousel")' % ", ".join(cards), true)
+	r.render_now()
+	await tree.process_frame
+	items = r.find_child("Items", true, false) as Control
+	t.check((items.get_child(0) as Control).custom_minimum_size.x == 240.0, "overview carousel cards use the React width")
+	r.size.x = 400
+	await tree.process_frame
+	await tree.process_frame
+	t.check((items.get_child(0) as Control).custom_minimum_size.x == 200.0, "narrow carousels use smaller cards")
+	_done(r)
+
+
+func _card_rows(r: OpenUIRenderer) -> Array[int]:
+	for i in 4:
+		await tree.process_frame
+	var rows := {}
+	for c in r.find_child("Items", true, false).get_children():
+		var y := roundi((c as Control).position.y)
+		rows[y] = int(rows.get(y, 0)) + 1
+	var out: Array[int] = []
+	out.assign(rows.values())
+	return out
+
+
+func _test_card_content() -> void:
+	var r := _renderer()
+	var program := 'root = CompositeCardBlock([CompositeCardItem("a", null, [Text("text", "Body", null, "text", "lg"), BarChart(["A", "B"], [Series("S", [1, 2])], "grouped", "", "", 360), ListBlock([ListItem("Step", "Details")]), EntityList([{left: "Seats", right: "4"}], "default", {left: "Head", right: "er"}), TagBlock(["New"], "lg")], {button: Button("Book")})])'
+	for complete: bool in [false, true, true]:
+		r.set_text(program, complete)
+		r.render_now()
+	var value := _find(r, "Label", "Body") as Label
+	t.check(value.get_theme_font_size("font_size") == 12, "composite body text uses the smallest size")
+	t.check((_find(r, "OpenUIChart") as Control).custom_minimum_size.y == 180.0, "composite charts are 180 pixels high")
+	t.check(_find(r, "Label", "Head") == null, "composite entity lists drop their header")
+	t.check((_find(r, "Label", "Details") as Control).is_visible_in_tree(), "compact lists keep their subtitles")
+	t.check((_find(r, "Label", "New") as Label).get_theme_font_size("font_size") == 11, "composite tags are small")
+	t.check((_find(r, "Button", "Book") as Control).custom_minimum_size.y == 30.0, "composite footer buttons are small")
+
+	# The overrides work on copies, so shared elements keep their own props.
+	var element := {"type": "element", "typeName": "Text", "partial": false, "props": {"value": "x", "size": "lg"}}
+	var compact: Dictionary = OpenUICardComponents.with_props(element, {"size": "xs"})
+	t.check(element["props"]["size"] == "lg" and compact["props"] == {"value": "x", "size": "xs"}, "compact props never change the source element")
+
+	# Right hand text gets room, and a chevron marks clickable cards without it.
+	var snippet := 'root = SnippetCardBlock([SnippetCardItem(null, IconText(Icon("star"), "info", "m", "Revenue"), Text("text", "Twelve")), SnippetCardItem(null, IconText(Icon("star"), "info", "m", "Open"))], "grid", true%s)'
+	r.set_text(snippet % ', @ToAssistant("Go")', false)
+	r.render_now()
+	await tree.process_frame
+	await tree.process_frame
+	t.check((_find(r, "Label", "Twelve") as Control).size.x > 60.0, "snippet values have room to stay on one line")
+	var chevrons := r.find_children("Chevron", "Label", true, false)
+	t.check(chevrons.size() == 2 and not chevrons[0].visible and not chevrons[1].visible, "streaming cards show no chevron")
+	r.finish()
+	r.render_now()
+	t.check(not chevrons[0].visible and chevrons[1].visible, "only the clickable snippet without a value shows a chevron")
+	r.set_text(snippet % "", true)
+	r.render_now()
+	t.check(not (r.find_children("Chevron", "Label", true, false)[1] as Control).visible, "static cards show no chevron")
+	_done(r)
 
 
 func _test_carousel_nav() -> void:

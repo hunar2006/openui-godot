@@ -25,3 +25,8 @@ for (const { name, reactive } of components) {
 }
 console.log(`${rows.size} component rows cover ${total} positional props`);
 console.log("Review ratings:", counts);
+const ratings = `${counts.Full} full, ${counts.Partial} partial, ${counts.Missing} missing`;
+assert.ok(coverage.includes(ratings), `Update the coverage summary to: ${ratings}`);
+const readme = read("README.md");
+assert.ok(readme.includes(ratings), `Update README ratings to: ${ratings}`);
+assert.ok(readme.includes(`${rows.size} signatures and ${total} props`), "Update README schema totals");
