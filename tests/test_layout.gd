@@ -14,6 +14,7 @@ func run(runner: Object) -> void:
 	_test_tabs_streaming_and_clicks()
 	_test_accordion_single_open_and_streaming()
 	_test_steps_item_links()
+	await _test_card_activation()
 	await _test_carousel_nav()
 	await _test_modal_scroll_and_dismiss()
 
@@ -170,6 +171,62 @@ func _test_steps_item_links() -> void:
 	if details != null:
 		details.meta_clicked.emit("https://www.openui.com")
 	t.check(urls == ["https://www.openui.com"], "StepsItem link click emits url_requested", str(urls))
+	_done(r)
+
+
+func _click(control: Control) -> void:
+	var center := control.get_global_rect().get_center()
+	for pressed in [true, false]:
+		var event := InputEventMouseButton.new()
+		event.position = center
+		event.global_position = center
+		event.button_index = MOUSE_BUTTON_LEFT
+		event.pressed = pressed
+		tree.root.push_input(event, true)
+
+
+func _test_card_activation() -> void:
+	var r := _renderer()
+	var messages: Array = []
+	r.assistant_message.connect(func(message: String, context: Variant, _form: Variant) -> void:
+		messages.append([message, context]))
+	var program := 'root = VisualCardBlock([VisualCardItem(BoldText("text", "Harbor", "Lisbon", "text", "sm"), "sea", null, Tag("View"))], "grid", true, @ToAssistant("Details", "Trip"))'
+	r.set_text(program)
+	r.render_now()
+	await tree.process_frame
+	await tree.process_frame
+	var card := r.find_child("Items", true, false).get_child(0) as Control
+	var body := card.get_node("Col/BodyPanel") as Control
+	_click(body)
+	t.check(messages.is_empty(), "a click through the panel cannot run an unfinished card action")
+	r.finish()
+	r.render_now()
+	_click(body)
+	var expected := {"itemIndex": 0.0, "itemId": "sea", "itemTag": "View", "itemBody": "Harbor", "itemBodySubtext": "Lisbon"}
+	t.check(messages.size() == 1 and messages[0][0] == "Details" and messages[0][1].begins_with("Trip\nSelected item: ") and
+			JSON.parse_string(messages[0][1].trim_prefix("Trip\nSelected item: ")) == expected,
+			"a nested panel click carries visual card details and preserves the original context", str(messages))
+	card.grab_focus()
+	var accept := InputEventAction.new()
+	accept.action = &"ui_accept"
+	accept.pressed = true
+	tree.root.push_input(accept, true)
+	t.check(messages.size() == 2 and messages[1] == messages[0], "keyboard activation sends the same card context once")
+
+	messages.clear()
+	r.set_text('root = CompositeCardBlock([CompositeCardItem("tour", Text("text", "Walking tour", "Central", "text", "sm"), [Image("Bridge", "")], {price: BoldText("number", "12"), button: Button("Book")})], "grid", true, @ToAssistant("Details"))', true)
+	r.render_now()
+	await tree.process_frame
+	await tree.process_frame
+	_click(_find(r, "OpenUIRemoteImage") as Control)
+	t.check(messages.size() == 1 and messages[0][0] == "Details" and
+			JSON.parse_string(messages[0][1].trim_prefix("Selected item: ")) == {
+				"itemIndex": 0.0, "itemId": "tour", "itemHeaderTitle": "Walking tour", "itemHeaderSubtitle": "Central",
+				"itemBodyCount": 1.0, "itemFooterPrice": "12", "itemFooterButtonLabel": "Book"},
+			"image clicks include the composite header and footer", str(messages))
+	messages.clear()
+	_click(_find(r, "Button", "Book") as Control)
+	t.check(messages == [["Book", null]], "a footer button does not also activate the card", str(messages))
 	_done(r)
 
 

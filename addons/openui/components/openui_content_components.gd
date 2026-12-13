@@ -48,6 +48,7 @@ static func make_label(variation: StringName = &"", wrap := true) -> Label:
 static func make_badge(diameter: float) -> Control:
 	var badge := Control.new()
 	badge.name = "Badge"
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	badge.custom_minimum_size = Vector2(diameter, diameter)
 	badge.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
@@ -342,6 +343,7 @@ class TagBuilder extends OpenUIComponentBuilder:
 
 	func create(_props: Dictionary, _ctx: OpenUIRenderContext) -> Control:
 		var panel := PanelContainer.new()
+		panel.mouse_filter = Control.MOUSE_FILTER_PASS
 		panel.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		OpenUIContentComponents.set_compact(panel)
