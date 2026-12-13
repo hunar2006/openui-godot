@@ -45,6 +45,7 @@ func _main() -> void:
 		_run_suite("res://tests/test_library.gd")
 		_run_suite("res://tests/test_message.gd")
 		_run_suite("res://tests/test_runtime.gd")
+		_run_suite("res://tests/test_tools.gd")
 	print("\n%d checks, %d failures, %.1fs" % [_checks, _failures, (Time.get_ticks_msec() - started) / 1000.0])
 	quit(1 if _failures > 0 else 0)
 
@@ -58,6 +59,7 @@ func check(ok: bool, label: String, detail: String = "") -> void:
 
 func _run_suite(path: String) -> void:
 	if not ResourceLoader.exists(path):
+		check(false, "missing suite: " + path)
 		return
 	var suite: Object = load(path).new()
 	suite.call("run", self)

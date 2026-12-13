@@ -10,7 +10,7 @@ extends RefCounted
 signal updated
 
 var handler: Callable
-## statementId -> {"key": String, "data": Variant, "loading": bool}
+## statementId -> {"key": String, "data": Variant, "status": String, "error": Variant}
 var _queries: Dictionary = {}
 ## statementId -> {"status", "data", "error"}
 var _mutations: Dictionary = {}
@@ -35,24 +35,56 @@ func mutation_result(id: String) -> Dictionary:
 
 ## Starts or refreshes queries whose tool or args changed. Called on render.
 func sync(queries: Array, evaluator: OpenUIEvaluator, complete: bool) -> void:
-	if not handler.is_valid():
+	if not complete or not handler.is_valid():
 		return
+	var pending := {}
 	for q in queries:
-		if q.get("waitFor") is Array and not complete:
-			continue
-		var tool: Variant = evaluator.evaluate(q["toolAST"]) if q.get("toolAST") is Dictionary else null
-		if not tool is String:
-			continue
-		var args: Variant = evaluator.evaluate(q["argsAST"]) if q.get("argsAST") is Dictionary else {}
-		var key: String = str(tool) + "|" + JSON.stringify(args)
-		var entry: Dictionary = _queries.get(q["statementId"], {})
-		if entry.get("key") == key:
-			continue
-		entry["key"] = key
-		_queries[q["statementId"]] = entry
-		_fetch(q["statementId"], tool, args if args is Dictionary else {})
-		var refresh: Variant = evaluator.evaluate(q["refreshAST"]) if q.get("refreshAST") is Dictionary else null
-		_timers[q["statementId"]] = float(refresh) if OpenUIValues.is_number(refresh) and refresh > 0 else 0.0
+		pending[q["statementId"]] = q
+	for id in _queries.keys():
+		if not pending.has(id):
+			_queries.erase(id)
+			_timers.erase(id)
+
+	# Resolve forward dependencies before evaluating their consumers. A cycle
+	# makes no progress. A pending signal schedules another render on arrival.
+	var ready := {}
+	while not pending.is_empty():
+		var before := pending.size()
+		for id in pending.keys():
+			var q: Dictionary = pending[id]
+			if not ready.has_all(q.get("waitFor", [])):
+				continue
+			pending.erase(id)
+			_sync_query(id, q, evaluator)
+			if _queries.has(id) and _queries[id].get("status") == "success":
+				ready[id] = true
+		if pending.size() == before:
+			break
+
+
+func _sync_query(id: String, query: Dictionary, evaluator: OpenUIEvaluator) -> void:
+	var tool: Variant = evaluator.evaluate(query["toolAST"]) if query.get("toolAST") is Dictionary else null
+	if not tool is String or tool.is_empty():
+		_queries.erase(id)
+		_timers.erase(id)
+		return
+	var args: Variant = evaluator.evaluate(query["argsAST"]) if query.get("argsAST") is Dictionary else {}
+	var refresh: Variant = evaluator.evaluate(query["refreshAST"]) if query.get("refreshAST") is Dictionary else null
+	_timers[id] = float(refresh) if OpenUIValues.is_number(refresh) and refresh > 0 else 0.0
+	var key: String = tool + "|" + JSON.stringify(args)
+	var entry: Dictionary = _queries.get(id, {})
+	if entry.get("key") == key:
+		return
+	var request := {"key": key, "status": "loading", "error": null}
+	if not entry.has("key") and entry.has("data"):
+		request["data"] = entry["data"]
+	_queries[id] = request
+	_fetch(id, request, tool, args if args is Dictionary else {})
+
+
+func query_status(id: String) -> Dictionary:
+	var entry: Dictionary = _queries.get(id, {})
+	return {"status": entry.get("status", "idle"), "error": entry.get("error")}
 
 
 ## Re-fetches queries (the @Run(query) step).
@@ -65,15 +97,16 @@ func invalidate(ids: Array) -> void:
 
 ## Runs a mutation (the @Run(mutation) step). Returns false on failure.
 func fire_mutation(id: String, tool: String, args: Dictionary) -> bool:
-	_mutations[id] = {"status": "loading", "data": null, "error": null}
+	var request := {"status": "loading", "data": null, "error": null}
+	_mutations[id] = request
 	updated.emit()
 	if not handler.is_valid():
 		_mutations[id] = {"status": "error", "data": null, "error": "No tool handler for " + tool}
 		updated.emit()
 		return false
-	var result: Variant = handler.call(tool, args)
-	if result is Signal:
-		result = await result
+	var result: Variant = await handler.call(tool, args)
+	if not is_same(_mutations.get(id), request):
+		return false
 	var ok: bool = not (result is Dictionary and result.has("error") and result["error"] != null)
 	_mutations[id] = {"status": "success" if ok else "error", "data": result if ok else null, "error": null if ok else str(result["error"])}
 	updated.emit()
@@ -82,14 +115,19 @@ func fire_mutation(id: String, tool: String, args: Dictionary) -> bool:
 
 ## Seconds between automatic refreshes for a query, 0 for none.
 func refresh_interval(id: String) -> float:
+	if _queries.has(id) and _queries[id].get("status") == "loading":
+		return 0.0
 	return _timers.get(id, 0.0)
 
 
-func _fetch(id: String, tool: String, args: Dictionary) -> void:
-	var key: Variant = _queries[id].get("key")
-	var result: Variant = handler.call(tool, args)
-	if result is Signal:
-		result = await result
-	if _queries.has(id) and _queries[id].get("key") == key:
-		_queries[id]["data"] = result
-		updated.emit()
+func _fetch(id: String, request: Dictionary, tool: String, args: Dictionary) -> void:
+	var result: Variant = await handler.call(tool, args)
+	if not is_same(_queries.get(id), request) or not request.has("key"):
+		return
+	if result is Dictionary and result.get("error") != null:
+		request["status"] = "error"
+		request["error"] = str(result["error"])
+	else:
+		request["status"] = "success"
+		request["data"] = result
+	updated.emit()
