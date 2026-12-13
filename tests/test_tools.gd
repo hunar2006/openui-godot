@@ -3,6 +3,7 @@ extends RefCounted
 
 signal old_result(data: Dictionary)
 signal current_result(data: Dictionary)
+signal tool_reply(data: Dictionary)
 
 
 func run(t: Object) -> void:
@@ -47,4 +48,37 @@ func run(t: Object) -> void:
 	ui.render_now()
 	t.check(calls.size() == 4 and calls.back() == "list" and ui.get_query_status("list") == {"status": "error", "error": "Busy"},
 			"failed query reports its error and does not start dependent tools")
+	ui.clear()
+	_test_coroutine_handlers(ui, t)
 	ui.free()
+
+
+func _await_tool(tool: String, _args: Dictionary) -> Dictionary:
+	var reply: Dictionary = await tool_reply
+	if reply.has("error"):
+		return reply
+	return {"title": tool + ": " + str(reply["name"])}
+
+
+func _test_coroutine_handlers(ui: OpenUIRenderer, t: Object) -> void:
+	ui.tool_handler = _await_tool
+	ui.mutation_handler = _await_tool
+	ui.set_text('$saved = false\nitem = Query("load", {}, {title: "Loading"})\nsave = Mutation("save", {})\n' \
+			+ 'root = Stack([TextContent(item.title), Button("Save", Action([@Run(save), @Set($saved, true)]))])', true)
+	ui.render_now()
+	var title := ui.find_children("*", "RichTextLabel", true, false)[0] as RichTextLabel
+	t.check(ui.get_query_status("item").status == "loading" and title.get_parsed_text() == "Loading",
+			"query defaults stay visible while the handler awaits a reply")
+	tool_reply.emit({"name": "Ada"})
+	ui.render_now()
+	t.check(ui.get_query_status("item").status == "success" and title.get_parsed_text() == "load: Ada",
+			"query uses the value returned after await, not the raw signal payload")
+
+	var button := ui.find_children("*", "Button", true, false)[0] as Button
+	button.pressed.emit()
+	t.check(not ui.get_state()["$saved"], "later action steps wait for an asynchronous mutation")
+	tool_reply.emit({"error": "Busy"})
+	t.check(not ui.get_state()["$saved"], "a failed asynchronous mutation stops the action")
+	button.pressed.emit()
+	tool_reply.emit({"name": "Ada"})
+	t.check(ui.get_state()["$saved"], "a successful retry resumes the action")

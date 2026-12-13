@@ -3,8 +3,8 @@ extends RefCounted
 ## Runs Query() and Mutation() statements through a tool handler you provide.
 ##
 ## The handler is `func(tool: String, args: Dictionary) -> Variant`. It may
-## return the result directly, or a Signal that emits the result later (use
-## an `await`-able function). Without a handler, queries show their defaults
+## return a result, return a Signal that emits it, or await a reply before
+## returning. Without a handler, queries show their defaults
 ## and mutations report an error.
 
 signal updated

@@ -113,6 +113,7 @@ Shared chart notes, for the five charts that take `series`:
 Shared field notes:
 
 * Literal values seed fields at completion. User edits take priority over later defaults.
+* If a bound value is null, Godot writes its field default to state on completion. React only displays it.
 * Text fields validate on blur. Choice fields validate on change. A primary submit checks the form.
 * Fields stay editable during streaming. React disables them. This is a deliberate difference.
 
@@ -149,9 +150,9 @@ Shared field notes:
 Shared card notes:
 
 * Responsive grids fit up to three columns for overview, context and visual cards. Gaps accept numbers, pixels or theme tokens.
-* Activation sends the item index, id and title with form context. React also includes other item details such as its image or footer.
-* Cards accept keyboard activation after streaming.
-* Clicks on nested panels, images or rich text may not reach the card. *Unverified.*
+* `@ToAssistant` keeps the original context and adds the selected item details. These vary by card and include labels, metrics, images or footer values.
+* Cards accept keyboard activation after streaming. A mouse press activates the card immediately rather than waiting for release. A footer button runs its own action.
+* Nested visual panels, images and tags pass clicks to the card. If a context card body contains a Markdown link, the entire text area keeps its clicks so the link cannot also activate the card.
 
 ## Language
 
@@ -206,7 +207,7 @@ The event differs too. Godot sends `formState` as `{field: value}`. Lang core se
 | Queries that use another query | Full | Wait for successful dependencies, including forward references. Cycles report `query-cycle`. |
 | Loading state | Full | `get_query_status(id)` exposes query status. Mutation references have `status`, `data` and `error`. |
 | Errors | Full | A result with a non null `error` fails the request. Dependent queries wait. |
-| Asynchronous tools | Full | The manager awaits the handler. Tests cover immediate results, signals and replies from a cleared turn. |
+| Asynchronous tools | Full | Tests cover immediate results, returned signals, handlers that use `await`, failed mutations and replies from a cleared turn. |
 | MCP clients | Missing | The host supplies the tool handlers. |
 
 ### Bindings and form rules
@@ -224,7 +225,7 @@ The event differs too. Godot sends `formState` as `{field: value}`. Lang core se
 
 | Feature | Status | Notes |
 | --- | --- | --- |
-| Prompt generator | Partial | The default, plain, tools and bindings prompts have snapshots. `editMode` and `inlineMode` exist but have none. |
+| Prompt generator | Full | CI compares default, plain, tools, bindings, `editMode` and `inlineMode` prompts. Generating an edit prompt does not apply a patch. |
 | Message sections: content, context, attributes and end | Full | See `OpenUIMessage`. `OpenUIRenderer.set_text` expects program text with these markers already removed. |
 | OpenUI Cloud script bundles | Missing | |
 | `mergeStatements`, used to apply edit mode patches | Missing | |

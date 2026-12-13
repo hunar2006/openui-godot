@@ -166,7 +166,7 @@ godot --headless -s tests/run_tests.gd -- suites  # library, message and rendere
 
 The parser tests run every program in `tests/fixtures` (official examples from the docs, edge cases and the demo programs) through the GDScript parser, for the full text and for every prefix, both as a one shot parse and through the incremental stream parser, and compare the result with what lang-core produced. The renderer suite renders every prefix of every fixture and checks node reuse, actions, forms, state, queries, custom components, theme swapping and the shopkeeper's tools.
 
-27 fixtures cover 21,077 parser prefixes, including empty and final input. The renderer suite applies 21,023 intermediate prefixes to native nodes. CI also compares 354 message parses, four prompt snapshots and the default component signatures. A Godot script error fails CI even if every assertion passed.
+27 fixtures cover 21,077 parser prefixes, including empty and final input. The renderer suite applies 21,023 intermediate prefixes to native nodes. CI also compares 354 message parses, six prompt snapshots and the default component signatures. A Godot script error fails CI even if every assertion passed.
 
 Expected outputs are generated from the reference packages:
 

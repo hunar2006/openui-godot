@@ -6,6 +6,7 @@
 process.env.OPENUI_TELEMETRY_DISABLED = "1";
 process.env.DO_NOT_TRACK = "1";
 
+import { createHash } from "node:crypto";
 import { writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -59,4 +60,11 @@ writeFileSync(
   join(expected, "prompt_tools.txt"),
   openuiLibrary.prompt({ ...openuiPromptOptions, toolCalls: true, tools: ["get_orders", "create_order"] }),
 );
+// These prompts differ from the default by just one section.
+const modes = {};
+for (const mode of ["editMode", "inlineMode"]) {
+  const prompt = openuiLibrary.prompt({ ...openuiPromptOptions, [mode]: true });
+  modes[mode] = createHash("sha256").update(prompt).digest("hex");
+}
+writeFileSync(join(expected, "prompt_modes.json"), JSON.stringify(modes, null, 2) + "\n");
 console.log(`exported ${components.length} components`);
