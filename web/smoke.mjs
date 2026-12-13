@@ -17,11 +17,14 @@ const options = {
 const [engine, settings] = options[channel];
 const files = {
   "": "text/html", js: "text/javascript", wasm: "application/wasm", pck: "application/octet-stream",
+  "wasm.gz": "application/gzip", "audio.worklet.js": "text/javascript",
+  "audio.position.worklet.js": "text/javascript",
 };
 const demo = createServer((req, res) => {
-  const match = /^\/openui-godot\/(?:index\.(js|wasm|pck))?$/.exec(req.url);
+  const match = /^\/openui-godot\/(?:index\.(.+))?$/.exec(req.url);
   if (!match) return res.writeHead(404).end();
   const ext = match[1] ?? "";
+  if (!Object.hasOwn(files, ext)) return res.writeHead(404).end();
   res.setHeader("Content-Type", files[ext]);
   res.end(readFileSync(`build/web/index.${ext || "html"}`));
 });
@@ -49,7 +52,7 @@ for (const server of [demo, stream]) {
 const browser = await engine.launch({ ...settings, headless: false });
 const page = await browser.newPage({ viewport: { width: 1280, height: 860 } });
 const errors = [];
-page.on("pageerror", e => errors.push(e.name));
+page.on("pageerror", e => errors.push(`${e.name}: ${e.message.replaceAll(nonce, "[redacted]")}`));
 page.on("console", msg => {
   if (/SCRIPT ERROR|^ERROR:/.test(msg.text())) errors.push(msg.text().split("\n")[0].replaceAll(nonce, "[redacted]"));
 });
@@ -69,6 +72,11 @@ try {
   await status(/Replay .* Streaming/);
   await status(/Replay .* Ready/);
   assert.equal(await page.locator("#mira").getAttribute("aria-pressed"), "true");
+  const downloads = await page.evaluate(() => performance.getEntriesByType("resource")
+    .filter(item => item.name.includes(".wasm")).map(item => [item.name, item.encodedBodySize]));
+  assert.equal(downloads.length, 1);
+  assert.ok(downloads[0][0].endsWith(".wasm.gz"));
+  console.log("Engine bytes:", downloads[0][1]);
   await shot("mira");
   await page.locator("#chat").click();
   await status(/Replay .* Streaming/);

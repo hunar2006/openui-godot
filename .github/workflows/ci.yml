@@ -75,6 +75,8 @@ jobs:
           godot --headless --export-release Web build/web/index.html 2>&1 | tee export.log
           if grep -E 'SCRIPT ERROR:|^ERROR:' export.log; then exit 1; fi
           test -s build/web/index.wasm && test -s build/web/index.pck
+          gzip -9nc build/web/index.wasm > build/web/index.wasm.gz
+          sed -i '/<head>/a <meta name="compressed-engine" content="gzip">' build/web/index.html
           du -h build/web/*
           test "$(stat -c%s build/web/index.pck)" -lt 3000000
       - uses: actions/upload-artifact@v4

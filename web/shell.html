@@ -49,7 +49,7 @@
       nav { gap: .3rem; }
       button { font-size: .86rem; padding: .6em; }
       #settings { margin-left: auto; }
-      #status { flex-basis: 100%; text-align: center; font-size: 11px; }
+      #status { order: 1; flex-basis: 100%; text-align: center; font-size: 11px; }
     }
   </style>
 </head>
@@ -168,6 +168,18 @@
       const missing = Engine.getMissingFeatures({threads: false});
       if (missing.length) return fail('This demo needs ' + missing.join(', '));
       const engine = new Engine($GODOT_CONFIG);
+      // Pages cannot set Content-Encoding for us. Only intercept the engine
+      // asset during startup. Local exports and older browsers use plain Wasm.
+      const nativeFetch = window.fetch;
+      if (document.querySelector('meta[name="compressed-engine"]') && window.DecompressionStream) {
+        window.fetch = async (url, options) => {
+          if (url !== 'index.wasm') return nativeFetch(url, options);
+          const asset = await nativeFetch('index.wasm.gz', options);
+          if (!asset.ok) return nativeFetch(url, options);
+          return new Response(asset.body.pipeThrough(new DecompressionStream('gzip')),
+            {headers: {'Content-Type': 'application/wasm'}});
+        };
+      }
       await engine.startGame({
         canvas, persistentPaths: [],
         args: [location.hash === '#chat' ? 'res://demo/chat/chat_demo.tscn' : 'res://demo/shop/shop_demo.tscn'],
@@ -177,7 +189,7 @@
             el('progress').textContent = loaded < total ? `Loading Godot · ${Math.round(progress.value * 100)}%` : 'Starting Godot…';
           }
         }
-      });
+      }).finally(() => { window.fetch = nativeFetch; });
     }
     start().catch(() => fail('Could not start Godot. Check your connection and reload.'));
   </script>

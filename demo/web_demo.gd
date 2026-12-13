@@ -74,6 +74,8 @@ func _on_started() -> void:
 
 
 func _on_rendered(result: Dictionary, renderer: OpenUIRenderer) -> void:
-	if renderer != _client.renderer or result.get("root") == null:
+	if renderer != _client.renderer:
+		return
+	if renderer.is_streaming() and result.get("root") == null and not result.has("rootExpression"):
 		return
 	_shell.rendered(renderer.get_text().length(), renderer.is_streaming())

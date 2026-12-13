@@ -12,7 +12,8 @@ static func trend_text(trend: Variant) -> String:
 	if not trend is Dictionary or not OpenUIValues.is_number(trend.get("value")):
 		return ""
 	var up: bool = trend.get("direction", "up") == "up"
-	return ("▲ +" if up else "▼ −") + OpenUIValues.format_number(absf(float(trend["value"]))) + "%"
+	var icon := OpenUIIcons.glyph("trending-up" if up else "trending-down")
+	return icon + (" +" if up else " -") + OpenUIValues.format_number(absf(float(trend["value"]))) + "%"
 
 
 static func trend_variation(trend: Variant) -> StringName:
@@ -49,7 +50,10 @@ class TextBuilder extends OpenUIComponentBuilder:
 		var sv := str_prop(props, "subtextVariant", "text")
 		sub.theme_type_variation = &"OpenUIMuted"
 		if sv == "metric":
-			sub.theme_type_variation = &"OpenUINegative" if sub.text.strip_edges().begins_with("-") else &"OpenUIPositive"
+			if sub.text.strip_edges().begins_with("-"):
+				sub.theme_type_variation = &"OpenUINegative"
+			elif sub.text.strip_edges().begins_with("+"):
+				sub.theme_type_variation = &"OpenUIPositive"
 
 
 class IconTextBuilder extends OpenUIComponentBuilder:
@@ -247,22 +251,28 @@ class CardBlockBuilder extends OpenUIComponentBuilder:
 		var holder := MarginContainer.new()
 		holder.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		holder.add_child(grid)
-		holder.resized.connect(func() -> void:
-			grid.columns = 1 if holder.size.x < 440 and holder.get_meta(&"responsive", true) else columns)
+		holder.resized.connect(_resize_grid.bind(holder, grid))
 		return holder
+
+	func _resize_grid(holder: Control, grid: GridContainer) -> void:
+		var available := maxi(1, int(holder.size.x / 220.0)) if holder.get_meta(&"responsive", true) else columns
+		grid.columns = mini(columns, available)
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var items := node.get_node("Items") as Container
 		var gap_value: Variant = props.get("gap")
+		if gap_value is String and gap_value.ends_with("px") and gap_value.trim_suffix("px").is_valid_float():
+			gap_value = clampf(gap_value.to_float(), 0.0, 512.0)
 		var gap := int(gap_value) if OpenUIValues.is_number(gap_value) else ctx.gap(gap_value if gap_value is String else "s")
 		if items is GridContainer:
 			items.add_theme_constant_override("h_separation", gap)
 			items.add_theme_constant_override("v_separation", gap)
 			node.set_meta(&"responsive", props.get("responsive") != false)
+			_resize_grid(node, items)
 		else:
 			items.add_theme_constant_override("separation", gap)
 		ctx.sync_children(items, props.get("items"))
-		var action: Variant = props.get("action")
+		var action: Variant = null if ctx.streaming else props.get("action")
 		var i := 0
 		for c in items.get_children():
 			var item := c as Control
@@ -271,6 +281,8 @@ class CardBlockBuilder extends OpenUIComponentBuilder:
 				item.custom_minimum_size.x = 240
 			item.set_meta(&"openui_block_action", action)
 			item.set_meta(&"openui_index", i)
+			item.set_meta(&"openui_form", ctx.current_form())
+			item.focus_mode = Control.FOCUS_ALL if action != null else Control.FOCUS_NONE
 			item.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if action != null else Control.CURSOR_ARROW
 			if not item.has_meta(&"openui_click"):
 				item.set_meta(&"openui_click", true)
@@ -278,14 +290,16 @@ class CardBlockBuilder extends OpenUIComponentBuilder:
 			i += 1
 
 	func _on_item_input(event: InputEvent, item: Control, ctx: OpenUIRenderContext) -> void:
-		if not (event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT):
+		var clicked: bool = event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT
+		if not clicked and not (item.has_focus() and event.is_action_pressed("ui_accept")):
 			return
 		var action: Variant = OpenUIComponentBuilder.meta(item, &"openui_block_action")
 		if action == null:
 			return
 		var title: String = item.get_meta(&"openui_item_title", "")
 		var context := {"itemIndex": item.get_meta(&"openui_index", 0), "itemId": OpenUIComponentBuilder.meta(item, &"openui_item_id"), "itemTitle": title if title != "" else null}
-		ctx.trigger(title, OpenUICardComponents.with_item_context(action, context), "", false)
+		item.accept_event()
+		ctx.trigger(title, OpenUICardComponents.with_item_context(action, context), item.get_meta(&"openui_form", ""), false)
 
 
 static func _item_panel(variation: StringName = &"OpenUICardSunk") -> PanelContainer:
@@ -394,6 +408,7 @@ class ContextCardItemBuilder extends OpenUIComponentBuilder:
 
 	func update(node: Control, props: Dictionary, ctx: OpenUIRenderContext) -> void:
 		var t: Variant = props.get("title")
+		node.theme_type_variation = &"OpenUICardSunk" if str_prop(props, "bgColor") == "gray" else &"OpenUICard"
 		OpenUICardComponents._remember(node, props, OpenUICardComponents._title_of(t))
 		var title := node.get_node("Col/Title") as Label
 		title.visible = t is String
