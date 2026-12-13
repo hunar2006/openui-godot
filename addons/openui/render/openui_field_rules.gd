@@ -26,8 +26,25 @@ static func is_empty(value: Variant) -> bool:
 static func _num(value: Variant) -> float:
 	if OpenUIValues.is_number(value):
 		return float(value)
-	var s := OpenUIValues.to_js_string(value).strip_edges()
-	return s.to_float() if s.is_valid_float() or s.is_valid_int() else NAN
+	return OpenUIValues.js_string_to_number(OpenUIValues.to_js_string(value))
+
+
+## JavaScript's parseFloat(String(value)): the longest leading decimal number,
+## so a range value [10, 20] reads as 10, like lang-core's min and max rules.
+static func _parse_float(value: Variant) -> float:
+	if OpenUIValues.is_number(value):
+		return float(value)
+	var s := OpenUIValues.to_js_string(value).lstrip(" \t\n\r\f\v")
+	var m := _FLOAT_RE.search(s)
+	if m == null:
+		return NAN
+	var t := m.get_string()
+	if t.ends_with("Infinity"):
+		return -INF if t.begins_with("-") else INF
+	return t.to_float()
+
+
+static var _FLOAT_RE := RegEx.create_from_string("^[+-]?(Infinity|(\\d+\\.?\\d*|\\.\\d+)([eE][+-]?\\d+)?)")
 
 
 static func _check(type: String, value: Variant, arg: Variant) -> String:
@@ -60,17 +77,22 @@ static func _check(type: String, value: Variant, arg: Variant) -> String:
 		"numeric":
 			if is_empty(value):
 				return ""
-			if is_nan(_num(value)):
-				return "Must be a number"
-		"min":
-			if is_empty(value) or is_nan(_num(value)):
+			if OpenUIValues.is_number(value) and not is_nan(float(value)):
 				return ""
-			if _num(value) < _num(arg):
+			if value is String and not is_nan(_parse_float(value)) and value.strip_edges() != "":
+				return ""
+			return "Must be a number"
+		"min":
+			var n := _parse_float(value)
+			if is_empty(value) or is_nan(n):
+				return ""
+			if n < _num(arg):
 				return "Must be at least " + OpenUIValues.to_js_string(_num(arg))
 		"max":
-			if is_empty(value) or is_nan(_num(value)):
+			var n := _parse_float(value)
+			if is_empty(value) or is_nan(n):
 				return ""
-			if _num(value) > _num(arg):
+			if n > _num(arg):
 				return "Must be no more than " + OpenUIValues.to_js_string(_num(arg))
 		"minLength":
 			if is_empty(value) or not value is String:

@@ -591,6 +591,11 @@ class ChoiceBuilder extends OpenUIComponentBuilder:
 		cards = p_cards
 
 	func create(_props: Dictionary, ctx: OpenUIRenderContext) -> Control:
+		if cards:
+			var grid := OpenUIFormComponents.OptionCardGrid.new()
+			grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			grid.gap = ctx.gap("m")
+			return grid
 		var flow := HFlowContainer.new()
 		flow.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		flow.add_theme_constant_override("h_separation", ctx.gap("s"))
@@ -622,40 +627,7 @@ class ChoiceBuilder extends OpenUIComponentBuilder:
 		var value: Variant = it.get("value")
 		b.set_meta(&"value", value)
 		if cards:
-			b.theme_type_variation = &"OpenUIOptionCard"
-			b.custom_minimum_size = Vector2(180, 84)
-			var margin := MarginContainer.new()
-			margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			for side in ["left", "right", "top", "bottom"]:
-				margin.add_theme_constant_override("margin_" + side, 10)
-			var col := VBoxContainer.new()
-			col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			col.alignment = BoxContainer.ALIGNMENT_CENTER
-			margin.add_child(col)
-			var top: Variant = it.get("topContent")
-			if OpenUIValues.is_element(top) and top["typeName"] == "Icon":
-				var icon := OpenUIContentComponents.make_label(&"OpenUIIcon", false)
-				icon.text = OpenUIIcons.glyph(top)
-				col.add_child(icon)
-			elif OpenUIValues.is_element(top) and top["typeName"] == "Image":
-				var img := OpenUIRemoteImage.new()
-				img.custom_minimum_size = Vector2(0, 64)
-				img.url = OpenUIValues.display(top["props"].get("src"))
-				img.alt = OpenUIValues.display(top["props"].get("alt"))
-				img.mouse_filter = Control.MOUSE_FILTER_IGNORE
-				col.add_child(img)
-				b.custom_minimum_size.y = 150
-			var title := OpenUIContentComponents.make_label(&"OpenUIBold", false)
-			title.text = OpenUIValues.display(it.get("title", value))
-			col.add_child(title)
-			if it.get("subtitle") != null:
-				var sub := OpenUIContentComponents.make_label(&"OpenUISmall")
-				sub.text = str(it["subtitle"])
-				col.add_child(sub)
-			for c in col.get_children():
-				(c as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(margin)
+			_fill_card(b, it, value)
 		else:
 			b.theme_type_variation = &"OpenUIChip"
 			var icon_text := OpenUIIcons.glyph(it.get("icon")) + "  " if it.get("icon") != null else ""
@@ -674,6 +646,154 @@ class ChoiceBuilder extends OpenUIComponentBuilder:
 					if other != b:
 						(other as Button).set_pressed_no_signal(false))
 		return b
+
+
+	# Like React UI's option card: icon or image on top, then a bold title and a
+	# muted subtitle, both inline markdown, all aligned to the start.
+	func _fill_card(b: Button, it: Dictionary, value: Variant) -> void:
+		b.theme_type_variation = &"OpenUIOptionCard"
+		if it.get("disabled") == true:
+			b.modulate.a = 0.5
+		var margin := MarginContainer.new()
+		margin.name = "Content"
+		margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for side in ["left", "right", "top", "bottom"]:
+			margin.add_theme_constant_override("margin_" + side, 10)
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 12)
+		margin.add_child(col)
+		var top: Variant = it.get("topContent")
+		if OpenUIValues.is_element(top) and top["typeName"] == "Image":
+			var img := OpenUIRemoteImage.new()
+			img.custom_minimum_size = Vector2(72, 72)
+			img.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			img.url = OpenUIValues.display(top["props"].get("src"))
+			img.alt = OpenUIValues.display(top["props"].get("alt"))
+			col.add_child(img)
+		elif OpenUIValues.is_element(top):
+			var badge := PanelContainer.new()
+			badge.theme_type_variation = &"OpenUICardSunk"
+			badge.custom_minimum_size = Vector2(32, 32)
+			badge.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+			badge.add_theme_stylebox_override("panel", _badge_box(b))
+			var icon := OpenUIContentComponents.make_label(&"OpenUIIcon", false)
+			icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			icon.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+			icon.text = OpenUIIcons.glyph(top)
+			badge.add_child(icon)
+			col.add_child(badge)
+		var text := VBoxContainer.new()
+		text.add_theme_constant_override("separation", 2)
+		col.add_child(text)
+		var title := OpenUIContentComponents.make_rich_text(&"OpenUIText")
+		title.selection_enabled = false
+		title.text = "[b]" + OpenUIMarkdown.inline(OpenUIValues.display(it.get("title", value))) + "[/b]"
+		text.add_child(title)
+		if it.get("subtitle") != null and OpenUIValues.display(it["subtitle"]) != "":
+			var sub := OpenUIContentComponents.make_rich_text(&"OpenUITextSmall")
+			sub.selection_enabled = false
+			sub.set_meta(&"openui_muted", true)
+			sub.text = OpenUIMarkdown.inline(OpenUIValues.display(it["subtitle"]))
+			text.add_child(sub)
+		_ignore_mouse(margin)
+		b.add_child(margin)
+		b.theme_changed.connect(func() -> void: _tint(b))
+		_tint(b)
+
+	static func _ignore_mouse(n: Node) -> void:
+		if n is Control:
+			(n as Control).mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for c in n.get_children():
+			_ignore_mouse(c)
+
+	static func _badge_box(b: Control) -> StyleBoxFlat:
+		var box := StyleBoxFlat.new()
+		box.bg_color = b.get_theme_color("font_color", &"OpenUIMuted") * Color(1, 1, 1, 0.12)
+		box.set_corner_radius_all(6)
+		return box
+
+	static func _tint(b: Control) -> void:
+		var muted := b.get_theme_color("font_color", &"OpenUIMuted")
+		for rt in b.find_children("*", "RichTextLabel", true, false):
+			if rt.get_meta(&"openui_muted", false):
+				(rt as RichTextLabel).add_theme_color_override("default_color", muted)
+
+
+## Lays option cards out like React UI: rows of up to three that avoid a lone
+## last card, two columns under 768 px, one under 480. Every card in a row
+## gets the same width and the height of its tallest neighbor.
+class OptionCardGrid extends Container:
+	var gap := 12
+	var _height := 0.0
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_SORT_CHILDREN:
+			_layout()
+
+	func _get_minimum_size() -> Vector2:
+		return Vector2(0, _height)
+
+	static func row_sizes(n: int, width: float) -> Array[int]:
+		var out: Array[int] = []
+		if n <= 0:
+			return out
+		if width < 480.0:
+			for i in n:
+				out.append(1)
+			return out
+		if width < 768.0:
+			for i in n / 2:
+				out.append(2)
+			if n % 2 == 1:
+				out.append(1)
+			return out
+		if n == 1:
+			out.append(1)
+		elif n % 3 == 0:
+			for i in n / 3:
+				out.append(3)
+		elif n % 3 == 2:
+			for i in n / 3:
+				out.append(3)
+			out.insert(ceili(out.size() / 2.0), 2)
+		else:
+			for i in (n - 4) / 3:
+				out.append(3)
+			out.append_array([2, 2])
+		return out
+
+	func _layout() -> void:
+		var cards: Array[Control] = []
+		for c in get_children():
+			if c is Control and (c as Control).visible:
+				cards.append(c)
+		var width := size.x
+		var y := 0.0
+		var index := 0
+		for count in row_sizes(cards.size(), width):
+			var w := (width - gap * (count - 1)) / count
+			var row := cards.slice(index, index + count)
+			index += count
+			var h := 0.0
+			for card in row:
+				var content := card.get_node_or_null("Content") as Control
+				if content != null:
+					content.size = Vector2(w, content.size.y)
+					h = maxf(h, content.get_combined_minimum_size().y)
+				h = maxf(h, card.get_combined_minimum_size().y)
+			var x := 0.0
+			for card in row:
+				fit_child_in_rect(card, Rect2(x, y, w, h))
+				var content := card.get_node_or_null("Content") as Control
+				if content != null:
+					content.position = Vector2.ZERO
+					content.size = Vector2(w, h)
+				x += w + gap
+			y += h + gap
+		var total := maxf(y - gap, 0.0)
+		if not is_equal_approx(total, _height):
+			_height = total
+			update_minimum_size()
 
 
 class ButtonBuilder extends OpenUIComponentBuilder:

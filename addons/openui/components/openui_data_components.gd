@@ -687,7 +687,74 @@ class EditableTableBuilder extends OpenUIComponentBuilder:
 				le.text_changed.connect(func(t: String) -> void: _commit_editor(table_node, le, t, ctx))
 				editor = le
 		editor.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_wire_keyboard(table_node, editor, kind, ctx)
 		return editor
+
+	# Spreadsheet keys, after React UI's useEditableCellKeyboard. Cells here are
+	# always editable, so Left and Right stay with the caret: Enter saves and
+	# moves down, Tab and Shift+Tab move across, Up and Down move between rows,
+	# and Escape puts back the value the cell had when it got focus.
+	func _wire_keyboard(table_node: Control, editor: Control, kind: String, ctx: OpenUIRenderContext) -> void:
+		var target := _focus_control(editor)
+		if target == null:
+			return
+		target.focus_entered.connect(func() -> void:
+			editor.set_meta(&"openui_edit_start", _current_cell_value(table_node, editor, ctx)))
+		target.gui_input.connect(func(event: InputEvent) -> void:
+			var key := event as InputEventKey
+			if key == null or not key.pressed:
+				return
+			if key.ctrl_pressed or key.alt_pressed or key.meta_pressed:
+				return
+			var step := 0
+			match key.keycode:
+				KEY_ENTER, KEY_KP_ENTER:
+					if target is OptionButton:
+						return
+					step = _row_step(editor)
+				KEY_TAB:
+					step = -1 if key.shift_pressed else 1
+				KEY_UP:
+					step = -_row_step(editor)
+				KEY_DOWN:
+					step = _row_step(editor)
+				KEY_ESCAPE:
+					if editor.has_meta(&"openui_edit_start"):
+						var start: Variant = editor.get_meta(&"openui_edit_start")
+						_set_editor(editor, kind, start, true)
+						_commit_editor(table_node, editor, start, ctx)
+					target.accept_event()
+					return
+				_:
+					return
+			target.accept_event()
+			_move_focus(editor, step))
+
+	static func _focus_control(editor: Control) -> Control:
+		if editor is LineEdit or editor is OptionButton:
+			return editor
+		for c in editor.get_children():
+			if c is LineEdit:
+				return c
+		return null
+
+	static func _row_step(editor: Control) -> int:
+		var grid := editor.get_parent() as GridContainer
+		return grid.columns if grid != null else 0
+
+	static func _move_focus(editor: Control, step: int) -> void:
+		var grid := editor.get_parent() as GridContainer
+		if grid == null or step == 0:
+			return
+		var i := editor.get_index() + step
+		# The first row of the grid holds the headers.
+		if i < grid.columns or i >= grid.get_child_count():
+			return
+		var next := _focus_control(grid.get_child(i) as Control)
+		if next != null:
+			next.grab_focus()
+			if next is LineEdit:
+				(next as LineEdit).select_all()
 
 	func _sync_url_controls(box: Control, raw: String) -> void:
 		var open_btn := box.get_node("OpenLink") as Button
@@ -1023,11 +1090,14 @@ class ChartBuilder extends OpenUIComponentBuilder:
 								pp = p["props"]
 							elif p is Dictionary:
 								pp = p
-							var x := num_prop(pp, "x", NAN)
-							var y := num_prop(pp, "y", NAN)
-							var z := num_prop(pp, "z")
-							if is_finite(x) and is_finite(y):
-								pts.append(Vector3(x, y, z if is_finite(z) else 0.0))
+							# Same conversion as React UI's toChartNumber: skip a point until
+							# both x and y arrive, and a bad z only drops the size.
+							var x: Variant = OpenUIChart._chart_number(pp.get("x"))
+							var y: Variant = OpenUIChart._chart_number(pp.get("y"))
+							if x == null or y == null:
+								continue
+							var z: Variant = OpenUIChart._chart_number(pp.get("z"))
+							pts.append(Vector3(x, y, z if z != null else 0.0))
 					datasets.append({"name": str_prop(dp, "name"), "points": pts})
 				chart.set_data([], [], [], datasets)
 			_:
@@ -1064,8 +1134,4 @@ class ChartBuilder extends OpenUIComponentBuilder:
 		chart.set_data(labels, series)
 
 	static func _chart_number(value: Variant) -> Variant:
-		if value is bool:
-			return 1.0 if value else 0.0
-		if value is String and not value.strip_edges().is_empty():
-			value = OpenUIValues.js_string_to_number(value)
-		return float(value) if OpenUIValues.is_number(value) and is_finite(float(value)) else null
+		return OpenUIChart._chart_number(value)

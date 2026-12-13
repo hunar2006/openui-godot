@@ -66,7 +66,7 @@ Markdown supports headings, bold, italic, strike, inline code, explicit http and
 | --- | --- | --- | --- |
 | `Table` | columns | Full | Pages of ten rows. Cells accept text, a component or a list of components. |
 | `Col` | label, data, type? | Full | `number` aligns right, which React does not do. `action` has no effect in either. |
-| `EditableTable` | name, columns `{type, key, header, width, options}`, data `{id, values}` | Full | Editors follow row ids and column keys. Text, number, select, date and URL cells support Save Changes and Reset to the last save. When embedded in a Godot form, submit the parent instead. |
+| `EditableTable` | name, columns `{type, key, header, width, options}`, data `{id, values}` | Full | Editors follow row ids and column keys. Text, number, select, date and URL cells support Save Changes and Reset to the last save. When embedded in a Godot form, submit the parent instead. Enter saves and moves down, Tab and Shift+Tab move across, Up and Down move between rows, and Escape restores the value the cell had when it got focus. |
 | `BarChart` | labels, series, variant?, xLabel?, yLabel?, height? | Full | Grouped or stacked, including negative values. |
 | `LineChart` | labels, series, variant?, xLabel?, yLabel?, height? | Full | Straight, natural or step curves. |
 | `AreaChart` | labels, series, variant?, xLabel?, yLabel?, height? | Full | Missing observations break the filled area. |
@@ -77,7 +77,7 @@ Markdown supports headings, bold, italic, strike, inline code, explicit http and
 | `RadialChart` | labels, values | Full | |
 | `SingleStackedBarChart` | labels, values | Full | |
 | `Slice` | category, value | Full | Dynamic slices can supply both labels and values. |
-| `ScatterChart` | datasets, xLabel?, yLabel? | Full | Domains fit the data without forcing zero. The nearest point shows its series and both labeled coordinates. |
+| `ScatterChart` | datasets, xLabel?, yLabel? | Full | Domains fit the data without forcing zero. The nearest point shows its series and both labeled coordinates. Coordinates convert like React UI's toChartNumber: padded number text, exponents, hex and booleans count, and a point waits until both x and y are present. |
 | `ScatterSeries` | name, points | Full | |
 | `Point` | x, y, z? | Full | Both coordinates must arrive. Like React UI 0.20.3, the chart keeps `z` but draws uniform dots by default. Set `OpenUIChart.scale_scatter_bubbles` in Godot to show positive `z` as bubble sizes. |
 
@@ -107,8 +107,8 @@ Shared chart notes, for the five charts that take `series`:
 | `SwitchItem` | label?, description?, name, defaultChecked? | Full | |
 | `Chips` | name, type, items, rules?, defaultValue? | Full | Single and multiple choices preserve cleared selections. |
 | `ChipItem` | value, label, icon?, disabled? | Full | |
-| `OptionCards` | name, type, items, rules?, defaultValue? | Full | Single and multiple selections respect disabled items and defaults. |
-| `OptionCard` | value, title, subtitle?, topContent?, disabled? | Full | |
+| `OptionCards` | name, type, items, rules?, defaultValue? | Full | Single and multiple selections respect disabled items and defaults. Rows follow React UI: up to three cards per row without a lone last card, two columns under 768 px and one under 480 px, with equal widths and heights in a row. |
+| `OptionCard` | value, title, subtitle?, topContent?, disabled? | Full | Icon in a small tile or a 72 px image on top, then the title and a muted subtitle as inline markdown, aligned to the start. Disabled cards are dimmed. |
 
 Shared field notes:
 
@@ -158,6 +158,7 @@ Shared card notes:
 
 These eight partial components are usable. The remaining work has different priorities:
 
+* **Rules on ranges:** `min` and `max` read a range the way lang-core does, with JavaScript's parseFloat, so they check its first value.
 * **Keep native for now:** `DatePicker` sends calendar dates as ISO strings, which serialize without a timezone conversion. `Slider` uses two keyboard accessible controls for ranges. Neither blocks a form submission.
 * **Keep explicit platform limits:** `Separator` cannot convey a decorative screen reader role on Godot 4.3. `Stack` and `Card` distribute space but cannot align arbitrary controls on a shared text baseline. Replacing the native layout system for that edge case would affect every streamed answer.
 * **Prioritize if models send rich documents:** `TextContent` and `MarkDownRenderer` share a Markdown subset. `CodeBlock` has one general highlighter. These gaps matter more for tutorials and technical answers than for the shop or dashboard. Test richer formatting against actual outputs before expanding the parser.
