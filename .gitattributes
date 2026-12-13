@@ -1,0 +1,3 @@
+*.oui text eol=lf
+tests/expected/*.txt text eol=lf
+*.sh text eol=lf
