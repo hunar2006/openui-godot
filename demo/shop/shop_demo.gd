@@ -67,7 +67,8 @@ func _ready() -> void:
 	gold = starting_gold
 	_coin_icon.text = OpenUIIcons.glyph("coins")
 	OpenUIIcons.use_icon_font(_coin_icon)
-	_renderer.tool_handler = _handle_tool
+	_renderer.tool_handler = _query
+	_renderer.mutation_handler = _purchase
 	_renderer.assistant_message.connect(_on_choice)
 	_client.renderer = _renderer
 	_client.prompt_options = {"toolCalls": true, "tools": TOOLS}
@@ -148,14 +149,18 @@ func _on_failed(message: String) -> void:
 # ---------------------------------------------------------------------------
 # Game tools, called by Query() and Mutation() in Mira's answers.
 
-func _handle_tool(tool: String, args: Dictionary) -> Variant:
+func _query(tool: String, _args: Dictionary) -> Dictionary:
+	if tool != "get_shop":
+		return {"error": "Ask Mira before buying."}
+	var items: Array = []
+	for item_name in wares:
+		var w: Dictionary = wares[item_name]
+		items.append({"name": item_name, "price": w["price"], "stock": w["stock"], "description": w["description"]})
+	return {"gold": gold, "items": items}
+
+
+func _purchase(tool: String, args: Dictionary) -> Dictionary:
 	match tool:
-		"get_shop":
-			var items: Array = []
-			for item_name in wares:
-				var w: Dictionary = wares[item_name]
-				items.append({"name": item_name, "price": w["price"], "stock": w["stock"], "description": w["description"]})
-			return {"gold": gold, "items": items}
 		"buy":
 			var item := str(args.get("item", ""))
 			return _sell(item, int(wares.get(item, {}).get("price", 0)))

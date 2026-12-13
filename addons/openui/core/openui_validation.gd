@@ -5,6 +5,8 @@ extends RefCounted
 ## default, dropped when optional, or make the whole component invalid when
 ## required. Every problem is recorded as a structured error.
 
+const MAX_DEPTH := 64
+
 ## Marks a value that failed validation.
 static var INVALID: RefCounted = RefCounted.new()
 ## Marks "no value" (JavaScript undefined), distinct from null.
@@ -34,8 +36,10 @@ static func schema_default(property: Variant) -> Variant:
 
 static func _ref_name(s: Dictionary) -> Variant:
 	var r: Variant = s.get("$ref")
-	if r is String:
-		return r.get_slice("/", r.get_slice_count("/") - 1)
+	if r is String and r != "":
+		var rs: String = r
+		var name := rs.get_slice("/", rs.get_slice_count("/") - 1)
+		return name if name != "" else null
 	return null
 
 
@@ -192,7 +196,11 @@ static func resolve_invalid(required: bool, default_value: Variant) -> Variant:
 # ---------------------------------------------------------------------------
 
 static func _slot_ref_names(s: Dictionary) -> Array:
-	var opts: Variant = s.get("anyOf", s.get("oneOf", [s]))
+	var opts: Variant = s.get("anyOf")
+	if not (opts is Array):
+		opts = s.get("oneOf")
+	if not (opts is Array):
+		opts = [s]
 	var names: Array = []
 	for o in opts:
 		names.append(_ref_name(o) if o is Dictionary else null)
@@ -209,8 +217,8 @@ static func _only_component_slot(s: Dictionary, ctx: OpenUIMaterializeContext) -
 	return true
 
 
-static func validate(value: Variant, schema: Variant, component: String, path: String, ctx: OpenUIMaterializeContext) -> Variant:
-	if not (schema is Dictionary):
+static func validate(value: Variant, schema: Variant, component: String, path: String, ctx: OpenUIMaterializeContext, depth: int = 0) -> Variant:
+	if depth >= MAX_DEPTH or not (schema is Dictionary):
 		return value
 	var s: Dictionary = schema
 	if value == null:
@@ -239,9 +247,9 @@ static func validate(value: Variant, schema: Variant, component: String, path: S
 		return INVALID
 	var type: Variant = s.get("type")
 	if OpenUIValues.str_is(type, "object"):
-		return _validate_object(value, s, component, path, ctx)
+		return _validate_object(value, s, component, path, ctx, depth)
 	if OpenUIValues.str_is(type, "array"):
-		return _validate_array(value, s, component, path, ctx)
+		return _validate_array(value, s, component, path, ctx, depth)
 	var info := scalar_info(s)
 	if info.is_empty():
 		return value
@@ -254,7 +262,7 @@ static func validate(value: Variant, schema: Variant, component: String, path: S
 	return value
 
 
-static func _validate_object(value: Variant, s: Dictionary, component: String, path: String, ctx: OpenUIMaterializeContext) -> Variant:
+static func _validate_object(value: Variant, s: Dictionary, component: String, path: String, ctx: OpenUIMaterializeContext, depth: int = 0) -> Variant:
 	if not (value is Dictionary):
 		push_issue(ctx, component, path, {"code": "type-mismatch", "expected": "object", "actual": js_type(value)})
 		return INVALID
@@ -265,6 +273,8 @@ static func _validate_object(value: Variant, s: Dictionary, component: String, p
 	var invalid := false
 	if not ctx.partial:
 		for key in required:
+			if not (key is String):
+				continue
 			var present: bool = obj.has(key)
 			if not present or obj[key] == null:
 				var fallback: Variant = schema_default(props.get(key))
@@ -279,7 +289,7 @@ static func _validate_object(value: Variant, s: Dictionary, component: String, p
 		if not obj.has(key):
 			continue
 		var sub: Variant = props[key]
-		var next: Variant = validate(obj[key], sub, component, "%s/%s" % [path, key], ctx)
+		var next: Variant = validate(obj[key], sub, component, "%s/%s" % [path, key], ctx, depth + 1)
 		if is_invalid(next):
 			next = resolve_invalid(required.has(key), schema_default(sub))
 			if is_invalid(next):
@@ -298,7 +308,7 @@ static func _validate_object(value: Variant, s: Dictionary, component: String, p
 	return out if out != null else obj
 
 
-static func _validate_array(value: Variant, s: Dictionary, component: String, path: String, ctx: OpenUIMaterializeContext) -> Variant:
+static func _validate_array(value: Variant, s: Dictionary, component: String, path: String, ctx: OpenUIMaterializeContext, depth: int = 0) -> Variant:
 	if not (value is Array):
 		push_issue(ctx, component, path, {"code": "type-mismatch", "expected": "array", "actual": js_type(value)})
 		return INVALID
@@ -307,7 +317,7 @@ static func _validate_array(value: Variant, s: Dictionary, component: String, pa
 		return value
 	var out: Variant = null
 	for i in value.size():
-		var next: Variant = validate(value[i], items, component, "%s/%d" % [path, i], ctx)
+		var next: Variant = validate(value[i], items, component, "%s/%d" % [path, i], ctx, depth + 1)
 		if not same(next, value[i]) and out == null:
 			out = value.slice(0, i)
 		if out != null and not is_invalid(next):

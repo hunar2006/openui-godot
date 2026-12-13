@@ -26,6 +26,10 @@ var prompt_options: Dictionary = {}
 var _components: Dictionary = {}
 ## Shared non-component definitions, such as ActionExpression.
 var _shared_defs: Dictionary = {}
+## name -> {"params": Dictionary, "returns": Variant, "description": String, "fn": Callable}
+var _functions: Dictionary = {}
+## name -> {"params": Dictionary, "description": String}
+var _actions: Dictionary = {}
 ## name -> builder (an object with build(ctx) / update(node, ctx) methods).
 var _builders: Dictionary = {}
 var _parser: OpenUIParser
@@ -51,21 +55,45 @@ static func from_json_file(path: String) -> OpenUILibrary:
 
 static func from_json(data: Dictionary) -> OpenUILibrary:
 	var lib := OpenUILibrary.new()
-	lib.root = data.get("root", "Stack")
-	lib.component_groups = data.get("component_groups", [])
-	lib.prompt_options = data.get("prompt_options", {})
-	var defs: Dictionary = data["schema"]["$defs"]
+	lib.root = str(data.get("root", "Stack"))
+	lib.component_groups = data["component_groups"] if data.get("component_groups") is Array else []
+	lib.prompt_options = data["prompt_options"] if data.get("prompt_options") is Dictionary else {}
+	var schema_doc: Dictionary = data["schema"] if data.get("schema") is Dictionary else {}
+	var defs: Dictionary = schema_doc["$defs"] if schema_doc.get("$defs") is Dictionary else {}
 	var meta := {}
-	for c in data.get("components", []):
-		meta[c["name"]] = c
+	if data.get("components") is Array:
+		for c in data["components"]:
+			if c is Dictionary and c.get("name") is String:
+				meta[c["name"]] = c
 	for name in defs:
+		if not (defs[name] is Dictionary):
+			continue
 		if meta.has(name):
-			var def: Dictionary = defs[name].duplicate(true)
-			var description: String = def.get("description", meta[name].get("description", ""))
+			var def: Dictionary = (defs[name] as Dictionary).duplicate(true)
+			var description: String = str(def.get("description", meta[name].get("description", "")))
 			def.erase("description")
-			lib._components[name] = {"schema": def, "description": description, "reactive": meta[name].get("reactive", [])}
+			var reactive: Array = meta[name]["reactive"] if meta[name].get("reactive") is Array else []
+			lib._components[name] = {"schema": def, "description": description, "reactive": reactive}
 		else:
 			lib._shared_defs[name] = defs[name]
+	if schema_doc.get("functions") is Dictionary:
+		for fn_name in schema_doc["functions"]:
+			var f: Variant = schema_doc["functions"][fn_name]
+			if f is Dictionary and f.get("params") is Dictionary:
+				lib._functions[fn_name] = {
+					"params": (f["params"] as Dictionary).duplicate(true),
+					"returns": (f["returns"] as Dictionary).duplicate(true) if f.get("returns") is Dictionary else null,
+					"description": str(f.get("description", "")),
+					"fn": Callable(),
+				}
+	if schema_doc.get("actions") is Dictionary:
+		for act_name in schema_doc["actions"]:
+			var a: Variant = schema_doc["actions"][act_name]
+			if a is Dictionary and a.get("params") is Dictionary:
+				lib._actions[act_name] = {
+					"params": (a["params"] as Dictionary).duplicate(true),
+					"description": str(a.get("description", "")),
+				}
 	return lib
 
 
@@ -77,6 +105,15 @@ func duplicate_library() -> OpenUILibrary:
 	lib.prompt_options = prompt_options.duplicate(true)
 	lib._components = _components.duplicate(true)
 	lib._shared_defs = _shared_defs.duplicate(true)
+	for fn_name in _functions:
+		var f: Dictionary = _functions[fn_name]
+		lib._functions[fn_name] = {
+			"params": (f["params"] as Dictionary).duplicate(true),
+			"returns": (f["returns"] as Dictionary).duplicate(true) if f["returns"] is Dictionary else null,
+			"description": f["description"],
+			"fn": f["fn"],
+		}
+	lib._actions = _actions.duplicate(true)
 	lib._builders = _builders.duplicate()
 	return lib
 
@@ -88,6 +125,10 @@ func duplicate_library() -> OpenUILibrary:
 ## [param builder] renders it; see OpenUIComponentBuilder.
 func register_component(name: String, props: Dictionary, required: Array = [], description: String = "",
 		builder: Object = null, reactive: Array = [], group: String = "") -> void:
+	if name == "" or OpenUIBuiltins.is_builtin(name) or OpenUIBuiltins.is_reserved(name) \
+			or _functions.has(name) or _actions.has(name):
+		push_error("OpenUILibrary: component \"%s\" collides with a built-in, function, or action" % name)
+		return
 	var schema := {"type": "object", "properties": props, "required": required, "additionalProperties": false}
 	_components[name] = {"schema": schema, "description": description, "reactive": reactive}
 	if builder != null:
@@ -102,6 +143,112 @@ func register_component(name: String, props: Dictionary, required: Array = [], d
 		if not found:
 			component_groups.append({"name": group, "components": [name]})
 	_parser = null
+
+
+## Adds or replaces a custom @function (like lang-core's defineFunction).
+## [param params] maps argument names, in positional order, to JSON schemas.
+## [param fn] is `func(args: Dictionary) -> Variant`.
+## [param returns] is an optional JSON schema for validating the return value.
+func register_function(name: String, params: Dictionary, required: Array = [], description: String = "",
+		fn: Callable = Callable(), returns: Variant = null) -> void:
+	if name == "" or OpenUIBuiltins.is_builtin(name) or OpenUIBuiltins.is_reserved(name) \
+			or _components.has(name) or _actions.has(name):
+		push_error("OpenUILibrary: function \"%s\" collides with a built-in, component, or action" % name)
+		return
+	var params_schema := {
+		"type": "object",
+		"properties": params.duplicate(true),
+		"required": required.duplicate(),
+		"additionalProperties": false,
+	}
+	var returns_schema: Variant = (returns as Dictionary).duplicate(true) if returns is Dictionary else null
+	_functions[name] = {
+		"params": params_schema,
+		"returns": returns_schema,
+		"description": description,
+		"fn": fn,
+	}
+	_parser = null
+
+
+## Replaces the runtime handler for an already-registered custom @function.
+func set_function_handler(name: String, fn: Callable) -> void:
+	if _functions.has(name):
+		_functions[name]["fn"] = fn
+
+
+func remove_function(name: String) -> void:
+	_functions.erase(name)
+	_parser = null
+
+
+func has_function(name: String) -> bool:
+	return _functions.has(name)
+
+
+func function_names() -> Array:
+	return _functions.keys()
+
+
+func get_function(name: String) -> Dictionary:
+	return _functions.get(name, {})
+
+
+## Map ready for OpenUIEvaluator.functions: name -> {"params", "returns"?, "fn"}.
+func evaluator_functions() -> Dictionary:
+	var out := {}
+	for name in _functions:
+		var f: Dictionary = _functions[name]
+		var fn: Variant = f.get("fn")
+		if fn is Callable and (fn as Callable).is_valid():
+			var entry := {"params": f["params"], "fn": fn}
+			if f["returns"] is Dictionary:
+				entry["returns"] = f["returns"]
+			out[name] = entry
+	return out
+
+
+## Adds or replaces a custom @action step (like lang-core's defineAction).
+## [param params] maps argument names, in positional order, to JSON schemas.
+func register_action(name: String, params: Dictionary, required: Array = [], description: String = "") -> void:
+	if name == "" or OpenUIBuiltins.is_builtin(name) or OpenUIBuiltins.is_reserved(name) \
+			or _components.has(name) or _functions.has(name):
+		push_error("OpenUILibrary: action \"%s\" collides with a built-in, component, or function" % name)
+		return
+	var params_schema := {
+		"type": "object",
+		"properties": params.duplicate(true),
+		"required": required.duplicate(),
+		"additionalProperties": false,
+	}
+	_actions[name] = {"params": params_schema, "description": description}
+	_parser = null
+
+
+func remove_action(name: String) -> void:
+	_actions.erase(name)
+	_parser = null
+
+
+func has_action(name: String) -> bool:
+	return _actions.has(name)
+
+
+func action_names() -> Array:
+	return _actions.keys()
+
+
+func get_action(name: String) -> Dictionary:
+	return _actions.get(name, {})
+
+
+## Map ready for OpenUIEvaluator.actions: name -> {"params", "description"}.
+func evaluator_actions() -> Dictionary:
+	var out := {}
+	for name in _actions:
+		var a: Dictionary = _actions[name]
+		out[name] = {"params": a["params"], "description": a["description"]}
+	return out
 
 
 ## Sets the builder used for an existing component, to restyle or replace how
@@ -161,7 +308,31 @@ func to_json_schema() -> Dictionary:
 		props[name] = {"$ref": "#/$defs/" + name}
 	for name in _shared_defs:
 		defs[name] = _shared_defs[name]
-	return {"type": "object", "properties": props, "required": [], "additionalProperties": false, "$defs": defs}
+	var out := {"type": "object", "properties": props, "required": [], "additionalProperties": false, "$defs": defs}
+	if not _functions.is_empty():
+		var fns := {}
+		for name in _functions:
+			var f: Dictionary = _functions[name]
+			var entry := {"description": f["description"], "params": (f["params"] as Dictionary).duplicate(true)}
+			if f["returns"] is Dictionary:
+				entry["returns"] = (f["returns"] as Dictionary).duplicate(true)
+			fns[name] = entry
+		out["functions"] = fns
+	if not _actions.is_empty():
+		var acts := {}
+		for name in _actions:
+			var a: Dictionary = _actions[name]
+			var params_copy: Dictionary = (a["params"] as Dictionary).duplicate(true)
+			acts[name] = {"description": a["description"], "params": params_copy}
+			if not defs.has(name):
+				defs[name] = {
+					"type": "object",
+					"properties": {"type": {"const": name}, "params": params_copy.duplicate(true)},
+					"required": ["type", "params"],
+					"additionalProperties": false,
+				}
+		out["actions"] = acts
+	return out
 
 
 ## A parser for this library. Cached until the library changes.
@@ -180,13 +351,35 @@ func create_stream_parser() -> OpenUIStreamParser:
 
 ## Prompt signature of a component, e.g. `Button(label: string, action?: ActionExpression)`.
 func signature(name: String) -> String:
-	var schema: Dictionary = _components[name]["schema"]
-	var reactive := reactive_props(name)
-	var required: Array = schema.get("required", [])
+	if not _components.has(name):
+		return ""
+	return _call_signature(name, _components[name]["schema"], reactive_props(name))
+
+
+## Prompt signature of a custom function, e.g. `Percent(value: number, total: number) → string`.
+func function_signature(name: String) -> String:
+	if not _functions.has(name):
+		return ""
+	var f: Dictionary = _functions[name]
+	var sig := _call_signature(name, f["params"])
+	if f["returns"] is Dictionary:
+		sig += " → " + _type_of(f["returns"])
+	return sig
+
+
+## Prompt signature of a custom action step, e.g. `CopyToClipboard(text: string)`.
+func action_signature(name: String) -> String:
+	if not _actions.has(name):
+		return ""
+	return _call_signature(name, _actions[name]["params"])
+
+
+func _call_signature(name: String, schema: Dictionary, reactive: Dictionary = {}) -> String:
+	var required: Array = schema["required"] if schema.get("required") is Array else []
 	var params := PackedStringArray()
-	var properties: Dictionary = schema.get("properties", {})
+	var properties: Dictionary = schema["properties"] if schema.get("properties") is Dictionary else {}
 	for prop in properties:
-		var ps: Dictionary = properties[prop]
+		var ps: Dictionary = properties[prop] if properties[prop] is Dictionary else {}
 		var optional := not required.has(prop) or ps.has("default") or _is_nullable(ps)
 		var type := _type_of(ps)
 		if reactive.has(prop):
@@ -205,6 +398,16 @@ func prompt(options: Dictionary = {}, use_default_options: bool = true) -> Strin
 	for name in _components:
 		components[name] = {"signature": signature(name), "description": _components[name]["description"]}
 	var spec := {"root": root, "components": components, "componentGroups": component_groups}
+	if not _functions.is_empty():
+		var fns := {}
+		for name in _functions:
+			fns[name] = {"signature": function_signature(name), "description": _functions[name]["description"]}
+		spec["functions"] = fns
+	if not _actions.is_empty():
+		var acts := {}
+		for name in _actions:
+			acts[name] = {"signature": action_signature(name), "description": _actions[name]["description"]}
+		spec["actions"] = acts
 	if use_default_options:
 		spec.merge(prompt_options, true)
 	spec.merge(options, true)
@@ -223,7 +426,10 @@ static func _is_nullable(schema: Dictionary) -> bool:
 
 func _type_of(schema: Dictionary) -> String:
 	if schema.get("$ref") is String:
-		return (schema["$ref"] as String).get_file()
+		var ref_name := (schema["$ref"] as String).get_file()
+		if not _components.has(ref_name) and (_actions.has(ref_name) or ref_name == "OpenUrl" or ref_name == "ToAssistant"):
+			return "@" + ref_name
+		return ref_name
 	if schema.get("anyOf") is Array:
 		var names := PackedStringArray()
 		for o in schema["anyOf"]:
@@ -233,6 +439,11 @@ func _type_of(schema: Dictionary) -> String:
 	if schema.has("const"):
 		var c: Variant = schema["const"]
 		return "\"%s\"" % c if c is String else OpenUIValues.to_js_string(c)
+	if schema.get("enum") is Array:
+		var vals := PackedStringArray()
+		for v in schema["enum"]:
+			vals.append("\"%s\"" % v if v is String else OpenUIValues.to_js_string(v))
+		return " | ".join(vals)
 	var type: Variant = schema.get("type")
 	if type is Array:
 		var names := PackedStringArray()
@@ -251,11 +462,6 @@ func _type_of(schema: Dictionary) -> String:
 				or (items.get("type") is Array and _non_null_count(items["type"]) > 1)
 		return ("(%s)[]" % inner) if is_union else inner + "[]"
 	if OpenUIValues.str_is(type, "string"):
-		if schema.get("enum") is Array:
-			var vals := PackedStringArray()
-			for v in schema["enum"]:
-				vals.append("\"%s\"" % v)
-			return " | ".join(vals)
 		return "string"
 	if OpenUIValues.str_is(type, "number") or OpenUIValues.str_is(type, "integer"):
 		return "number"
@@ -264,10 +470,10 @@ func _type_of(schema: Dictionary) -> String:
 	if OpenUIValues.str_is(type, "object"):
 		var props: Variant = schema.get("properties")
 		if props is Dictionary and not props.is_empty():
-			var required: Array = schema.get("required", [])
+			var required: Array = schema["required"] if schema.get("required") is Array else []
 			var fields := PackedStringArray()
 			for k in props:
-				var fs: Dictionary = props[k]
+				var fs: Dictionary = props[k] if props[k] is Dictionary else {}
 				var opt := not required.has(k) or fs.has("default") or _is_nullable(fs)
 				fields.append("%s%s: %s" % [k, "?" if opt else "", _type_of(fs)])
 			return "{%s}" % ", ".join(fields)

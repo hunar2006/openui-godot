@@ -10,6 +10,7 @@ extends RefCounted
 signal updated
 
 var handler: Callable
+var mutation_handler: Callable
 ## statementId -> {"key": String, "data": Variant, "status": String, "error": Variant}
 var _queries: Dictionary = {}
 ## statementId -> {"status", "data", "error"}
@@ -100,11 +101,12 @@ func fire_mutation(id: String, tool: String, args: Dictionary) -> bool:
 	var request := {"status": "loading", "data": null, "error": null}
 	_mutations[id] = request
 	updated.emit()
-	if not handler.is_valid():
+	var run := mutation_handler if mutation_handler.is_valid() else handler
+	if not run.is_valid():
 		_mutations[id] = {"status": "error", "data": null, "error": "No tool handler for " + tool}
 		updated.emit()
 		return false
-	var result: Variant = await handler.call(tool, args)
+	var result: Variant = await run.call(tool, args)
 	if not is_same(_mutations.get(id), request):
 		return false
 	var ok: bool = not (result is Dictionary and result.has("error") and result["error"] != null)

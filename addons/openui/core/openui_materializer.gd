@@ -9,28 +9,28 @@ extends RefCounted
 const V = preload("openui_validation.gd")
 
 
-static func contains_dynamic(v: Variant) -> bool:
-	if v == null:
+static func contains_dynamic(v: Variant, depth: int = 0) -> bool:
+	if v == null or depth >= OpenUIMaterializeContext.MAX_DEPTH:
 		return false
 	if OpenUIValues.is_ast(v):
 		return true
 	if v is Array:
 		for item in v:
-			if contains_dynamic(item):
+			if contains_dynamic(item, depth + 1):
 				return true
 		return false
 	if OpenUIValues.is_element(v):
 		if v.has("hasDynamicProps"):
-			return v["hasDynamicProps"]
+			return bool(v["hasDynamicProps"])
 		for p in v["props"].values():
-			if contains_dynamic(p):
+			if contains_dynamic(p, depth + 1):
 				return true
 		return false
 	if v is Dictionary:
 		if v.get("steps") is Array:
 			return true
 		for item in v.values():
-			if contains_dynamic(item):
+			if contains_dynamic(item, depth + 1):
 				return true
 	return false
 
@@ -112,15 +112,17 @@ static func _map_call_args(name: String, args: Array, def: Dictionary, ctx: Open
 
 
 static func _materialize_call(node: Dictionary, ctx: OpenUIMaterializeContext, scoped: Dictionary) -> Dictionary:
+	var raw_args: Array = node["args"] if node.get("args") is Array else []
 	var args: Array = []
-	for a in node["args"]:
-		args.append(_expr(a, ctx, scoped))
-	var def: Variant = ctx.call_defs.get(node["name"])
+	for a in raw_args:
+		args.append(_expr(a, ctx, scoped) if a is Dictionary else {"k": "Null"})
+	var name: String = str(node.get("name", ""))
+	var def: Variant = ctx.call_defs.get(name)
 	var copy := node.duplicate()
 	copy["args"] = args
 	if def == null or def.get("lazy", false):
 		return copy
-	var mapped: Variant = name_args(args, def["params"]) if def.get("builtin", false) else _map_call_args(node["name"], args, def, ctx)
+	var mapped: Variant = name_args(args, def["params"]) if def.get("builtin", false) else _map_call_args(name, args, def, ctx)
 	if mapped != null:
 		copy["mappedProps"] = mapped
 		return copy
@@ -130,18 +132,27 @@ static func _materialize_call(node: Dictionary, ctx: OpenUIMaterializeContext, s
 
 
 static func _materialize_lazy(node: Dictionary, ctx: OpenUIMaterializeContext, scoped: Dictionary) -> Variant:
-	var def: Variant = ctx.call_defs.get(node["name"])
-	if def == null or def["kind"] != "function" or not def.get("lazy", false) or node["args"].size() < 3:
+	var name: String = str(node.get("name", ""))
+	var raw_args: Variant = node.get("args")
+	var def: Variant = ctx.call_defs.get(name)
+	if def == null or def["kind"] != "function" or not def.get("lazy", false) or not (raw_args is Array) or (raw_args as Array).size() < 3:
 		return null
-	var var_arg: Dictionary = node["args"][1]
-	var var_name: Variant = var_arg["n"] if var_arg["k"] == "Ref" else (var_arg["v"] if var_arg["k"] == "Str" else null)
+	var var_arg: Variant = raw_args[1]
+	if not (var_arg is Dictionary):
+		return null
+	var var_k: String = str(var_arg.get("k", ""))
+	var var_name: Variant = var_arg.get("n") if var_k == "Ref" else (var_arg.get("v") if var_k == "Str" else null)
 	if var_name == null or String(var_name) == "":
 		return null
 	var next_scoped := scoped.duplicate()
 	next_scoped[var_name] = true
 	var args: Array = []
-	for i in node["args"].size():
-		args.append(node["args"][i] if i == 1 else _expr(node["args"][i], ctx, next_scoped))
+	for i in (raw_args as Array).size():
+		if i == 1:
+			args.append(raw_args[i])
+		else:
+			var a: Variant = raw_args[i]
+			args.append(_expr(a, ctx, next_scoped) if a is Dictionary else {"k": "Null"})
 	var copy := node.duplicate()
 	copy["args"] = args
 	return copy
@@ -152,13 +163,23 @@ static func materialize_expr(node: Dictionary, ctx: OpenUIMaterializeContext) ->
 
 
 static func _expr(node: Dictionary, ctx: OpenUIMaterializeContext, scoped: Dictionary) -> Dictionary:
-	match node["k"]:
+	if ctx.depth >= OpenUIMaterializeContext.MAX_DEPTH:
+		return {"k": "Null"}
+	ctx.depth += 1
+	var out := _expr_inner(node, ctx, scoped)
+	ctx.depth -= 1
+	return out
+
+
+static func _expr_inner(node: Dictionary, ctx: OpenUIMaterializeContext, scoped: Dictionary) -> Dictionary:
+	match node.get("k", ""):
 		"Ref":
-			return node if scoped.has(node["n"]) else _resolve_ref(node["n"], ctx, "expr")
+			var ref_name: String = str(node.get("n", ""))
+			return node if scoped.has(ref_name) else _resolve_ref(ref_name, ctx, "expr")
 		"Ph":
 			return node
 		"Comp":
-			var name: String = node["name"]
+			var name: String = str(node.get("name", ""))
 			if node.get("fn", false) and not ctx.is_runtime_call(name):
 				V.push_issue(ctx, name, "", {"code": "unknown-function"})
 				return {"k": "Null"}
@@ -167,9 +188,10 @@ static func _expr(node: Dictionary, ctx: OpenUIMaterializeContext, scoped: Dicti
 				return lazy
 			if ctx.is_runtime_call(name):
 				return _materialize_call(node, ctx, scoped)
+			var raw_args: Array = node["args"] if node.get("args") is Array else []
 			var args: Array = []
-			for a in node["args"]:
-				args.append(_expr(a, ctx, scoped))
+			for a in raw_args:
+				args.append(_expr(a, ctx, scoped) if a is Dictionary else {"k": "Null"})
 			var copy := node.duplicate()
 			copy["args"] = args
 			if ctx.cat.has(name):
@@ -183,51 +205,79 @@ static func _expr(node: Dictionary, ctx: OpenUIMaterializeContext, scoped: Dicti
 			return copy
 		"Arr":
 			var els: Array = []
-			for e in node["els"]:
-				els.append(_expr(e, ctx, scoped))
+			if node.get("els") is Array:
+				for e in node["els"]:
+					els.append(_expr(e, ctx, scoped) if e is Dictionary else {"k": "Null"})
 			return {"k": "Arr", "els": els}
 		"Obj":
 			var entries: Array = []
-			for entry in node["entries"]:
-				entries.append([entry[0], _expr(entry[1], ctx, scoped)])
+			if node.get("entries") is Array:
+				for entry in node["entries"]:
+					if entry is Array and entry.size() >= 2:
+						entries.append([entry[0], _expr(entry[1], ctx, scoped) if entry[1] is Dictionary else {"k": "Null"}])
 			return {"k": "Obj", "entries": entries}
 		"BinOp":
-			return {"k": "BinOp", "op": node["op"], "left": _expr(node["left"], ctx, scoped), "right": _expr(node["right"], ctx, scoped)}
+			var left: Dictionary = _expr(node["left"], ctx, scoped) if node.get("left") is Dictionary else {"k": "Null"}
+			var right: Dictionary = _expr(node["right"], ctx, scoped) if node.get("right") is Dictionary else {"k": "Null"}
+			return {"k": "BinOp", "op": node.get("op", ""), "left": left, "right": right}
 		"UnaryOp":
-			return {"k": "UnaryOp", "op": node["op"], "operand": _expr(node["operand"], ctx, scoped)}
+			var operand: Dictionary = _expr(node["operand"], ctx, scoped) if node.get("operand") is Dictionary else {"k": "Null"}
+			return {"k": "UnaryOp", "op": node.get("op", ""), "operand": operand}
 		"Ternary":
-			return {"k": "Ternary", "cond": _expr(node["cond"], ctx, scoped), "then": _expr(node["then"], ctx, scoped), "else": _expr(node["else"], ctx, scoped)}
+			var cond: Dictionary = _expr(node["cond"], ctx, scoped) if node.get("cond") is Dictionary else {"k": "Null"}
+			var then_node: Dictionary = _expr(node["then"], ctx, scoped) if node.get("then") is Dictionary else {"k": "Null"}
+			var else_node: Dictionary = _expr(node["else"], ctx, scoped) if node.get("else") is Dictionary else {"k": "Null"}
+			return {"k": "Ternary", "cond": cond, "then": then_node, "else": else_node}
 		"Member":
-			return {"k": "Member", "obj": _expr(node["obj"], ctx, scoped), "field": node["field"]}
+			var obj_node: Dictionary = _expr(node["obj"], ctx, scoped) if node.get("obj") is Dictionary else {"k": "Null"}
+			return {"k": "Member", "obj": obj_node, "field": str(node.get("field", ""))}
 		"Index":
-			return {"k": "Index", "obj": _expr(node["obj"], ctx, scoped), "index": _expr(node["index"], ctx, scoped)}
+			var obj_node: Dictionary = _expr(node["obj"], ctx, scoped) if node.get("obj") is Dictionary else {"k": "Null"}
+			var idx_node: Dictionary = _expr(node["index"], ctx, scoped) if node.get("index") is Dictionary else {"k": "Null"}
+			return {"k": "Index", "obj": obj_node, "index": idx_node}
 		"Assign":
-			return {"k": "Assign", "target": node["target"], "value": _expr(node["value"], ctx, scoped)}
+			var val_node: Dictionary = _expr(node["value"], ctx, scoped) if node.get("value") is Dictionary else {"k": "Null"}
+			return {"k": "Assign", "target": str(node.get("target", "")), "value": val_node}
 	return node
 
 
 static func materialize_value(node: Dictionary, ctx: OpenUIMaterializeContext) -> Variant:
-	match node["k"]:
+	if ctx.depth >= OpenUIMaterializeContext.MAX_DEPTH:
+		return null
+	ctx.depth += 1
+	var out: Variant = _materialize_value_inner(node, ctx)
+	ctx.depth -= 1
+	return out
+
+
+static func _materialize_value_inner(node: Dictionary, ctx: OpenUIMaterializeContext) -> Variant:
+	match node.get("k", ""):
 		"Ref":
-			return _resolve_ref(node["n"], ctx, "value")
+			return _resolve_ref(str(node.get("n", "")), ctx, "value")
 		"Str", "Num", "Bool":
-			return node["v"]
+			return node.get("v")
 		"Null", "Ph":
 			return null
 		"Arr":
 			var items: Array = []
-			for e in node["els"]:
-				if e["k"] == "Ph":
-					continue
-				var value: Variant = materialize_value(e, ctx)
-				if value == null and (e["k"] == "Comp" or e["k"] == "Ref"):
-					continue
-				items.append(value)
+			if node.get("els") is Array:
+				for e in node["els"]:
+					if not (e is Dictionary):
+						continue
+					var ek: String = str(e.get("k", ""))
+					if ek == "Ph":
+						continue
+					var value: Variant = materialize_value(e, ctx)
+					if value == null and (ek == "Comp" or ek == "Ref"):
+						continue
+					items.append(value)
 			return items
 		"Obj":
 			var o := {}
-			for entry in node["entries"]:
-				o[entry[0]] = materialize_value(entry[1], ctx)
+			if node.get("entries") is Array:
+				for entry in node["entries"]:
+					if entry is Array and entry.size() >= 2:
+						o[entry[0]] = materialize_value(entry[1], ctx) if entry[1] is Dictionary else null
 			return o
 		"Comp":
 			return _materialize_component(node, ctx)
@@ -237,8 +287,8 @@ static func materialize_value(node: Dictionary, ctx: OpenUIMaterializeContext) -
 
 
 static func _materialize_component(node: Dictionary, ctx: OpenUIMaterializeContext) -> Variant:
-	var name: String = node["name"]
-	var args: Array = node["args"]
+	var name: String = str(node.get("name", ""))
+	var args: Array = node["args"] if node.get("args") is Array else []
 	if node.get("fn", false) and not ctx.is_runtime_call(name):
 		V.push_issue(ctx, name, "", {"code": "unknown-function"})
 		return null

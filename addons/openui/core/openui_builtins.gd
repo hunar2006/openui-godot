@@ -91,9 +91,9 @@ static func is_reserved(name: String) -> bool:
 	return RESERVED_CALLS.has(name)
 
 
-static func is_step(name: String) -> bool:
+static func is_step(name: String, custom_actions: Dictionary = {}) -> bool:
 	var def: Variant = calls().get(name)
-	return def != null and def["kind"] == "action"
+	return (def != null and def["kind"] == "action") or custom_actions.has(name)
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +131,16 @@ static func call_function(name: String, args: Dictionary) -> Variant:
 		"Round":
 			var d := to_number(args.get("decimals")) if args.get("decimals") != null else 0.0
 			var factor := pow(10.0, d)
-			return _elementwise(args.get("number"), func(x: float) -> float: return js_round(x * factor) / factor)
+			return _elementwise(args.get("number"), func(x: float) -> float:
+				if is_nan(x) or is_inf(x):
+					return x
+				if is_nan(factor):
+					return NAN
+				if factor == 0.0:
+					return 0.0
+				if is_inf(factor):
+					return x
+				return js_round(x * factor) / factor)
 		"Abs":
 			return _elementwise(args.get("number"), func(x: float) -> float: return absf(x))
 		"Floor":
@@ -153,11 +162,16 @@ static func _sum(a: Array) -> float:
 	return total
 
 
-static func _elementwise(value: Variant, fn: Callable) -> Variant:
+const _MAX_ELEMENTWISE_DEPTH := 64
+
+
+static func _elementwise(value: Variant, fn: Callable, depth: int = 0) -> Variant:
 	if value is Array:
+		if depth >= _MAX_ELEMENTWISE_DEPTH:
+			return []
 		var out: Array = []
 		for item in value:
-			out.append(_elementwise(item, fn))
+			out.append(_elementwise(item, fn, depth + 1))
 		return out
 	return fn.call(to_number(value))
 
@@ -221,7 +235,9 @@ static func _compare(a: Variant, b: Variant, f: String, desc: bool) -> float:
 	else:
 		var sa := "" if av == null else OpenUIValues.to_js_string(av)
 		var sb := "" if bv == null else OpenUIValues.to_js_string(bv)
-		r = float(sa.naturalnocasecmp_to(sb)) if sa.to_lower() != sb.to_lower() else float(sa.casecmp_to(sb))
+		r = float(sa.nocasecmp_to(sb))
+		if r == 0:
+			r = -float(sa.casecmp_to(sb))
 	return -r if desc else r
 
 
