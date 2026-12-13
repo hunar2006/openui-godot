@@ -10,9 +10,7 @@ No install or key needed. The first answer is a local replay. Buy a potion to se
 
 **Install:** Copy `addons/openui` into a Godot 4.3+ project and enable **OpenUI** in Project Settings > Plugins.
 
-![The Marsh Market at night: Mira's Curios, Bram's Notice Board and Tilda's Forge](docs/images/market_street.png)
-
-![Mira streams a shop interface. Buying an item changes the player's gold and bag.](docs/images/shop_streaming.gif)
+![Take Bram's job, buy a lantern from Mira, hand it in: every panel is OpenUI Lang streamed into native Godot controls](docs/images/market_tour.gif)
 
 **Why Godot?** Its free engine already draws a tree of native controls. Each OpenUI component can become a real Godot node, with the same focus, signals and themes as the rest of your game. Pure GDScript. No C# or web view.
 
