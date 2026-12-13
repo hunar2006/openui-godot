@@ -59,11 +59,11 @@ func _ready() -> void:
 	_send_button.pressed.connect(func() -> void: _send_user(_prompt.text))
 	_stop_button.pressed.connect(_stop)
 	_mode.item_selected.connect(_on_mode_selected)
-	_base_url.text_changed.connect(func(t: String) -> void: _client.base_url = t)
+	_base_url.text_changed.connect(_on_endpoint_changed)
 	_model.text_changed.connect(func(t: String) -> void: _client.model = t)
 	_api_key.text_changed.connect(func(t: String) -> void: _client.api_key = t.strip_edges())
 	%LightTheme.toggled.connect(_on_light_toggled)
-	%ShowSource.toggled.connect(func(on: bool) -> void: _source_panel.visible = on)
+	%ShowSource.toggled.connect(_show_source)
 	%OpenShop.pressed.connect(func() -> void: get_tree().change_scene_to_file(SHOP_SCENE))
 	_scroll.get_v_scroll_bar().changed.connect(_on_scroll_changed)
 	_scroll.get_v_scroll_bar().scrolling.connect(_on_user_scrolled)
@@ -74,8 +74,17 @@ func _ready() -> void:
 
 	_on_mode_selected(_mode.selected)
 	_on_light_toggled(false)
+	var web := OS.has_feature("web")
+	if web:
+		_mode.hide()
+		$Margin/Columns/Sidebar/Box/ModeLabel.hide()
+		%OpenShop.hide()
+		%ShowSource.button_pressed = true
+		resized.connect(_fit_web)
+		_fit_web()
+		get_node("/root/WebDemo").attach(_client, false)
 	_start_turn("")
-	_client.replay(_load_replay("welcome"))
+	_client.replay(_load_replay("dashboard" if web else "welcome"))
 	if OS.get_cmdline_user_args().has("--autoplay"):
 		add_child(preload("res://demo/chat/chat_autopilot.gd").new())
 
@@ -112,6 +121,7 @@ func _on_assistant_message(message: String, context: Variant, form_state: Varian
 
 
 func _start_turn(user_text: String, form_values: Dictionary = {}) -> void:
+	_client.cancel()
 	_finish_active()
 	if user_text != "":
 		_messages.add_child(_user_bubble(user_text, form_values))
@@ -126,7 +136,7 @@ func _start_turn(user_text: String, form_values: Dictionary = {}) -> void:
 	box.add_child(_plain)
 	_active = OpenUIRenderer.new()
 	_active.assistant_message.connect(_on_assistant_message)
-	_active.rendered.connect(_on_rendered)
+	_active.rendered.connect(_on_rendered.bind(_active))
 	box.add_child(_active)
 	_messages.add_child(bubble)
 	_client.renderer = _active
@@ -162,19 +172,25 @@ func _user_bubble(text: String, form_values: Dictionary) -> Control:
 	return row
 
 
-func _on_text_received(_delta: String, full_text: String) -> void:
-	_source.text = full_text
-	_source.scroll_vertical = _source.get_line_count()
+func _on_text_received(delta: String, full_text: String) -> void:
+	if _source_panel.visible:
+		_source.deselect()
+		_source.set_caret_line(_source.get_line_count() - 1)
+		_source.set_caret_column(_source.get_line(_source.get_caret_line()).length())
+		_source.insert_text_at_caret(delta)
+		_source.scroll_vertical = _source.get_line_count()
 	var lang := OpenUIMessage.has_lang_syntax(full_text)
-	_plain.visible = not lang and full_text.strip_edges() != ""
+	_plain.visible = not lang and full_text.strip_edges() != "" and _active.get_result().get("root") == null
 	if _plain.visible:
 		_plain.text = OpenUIMarkdown.to_bbcode(full_text)
 
 
-func _on_rendered(result: Dictionary) -> void:
+func _on_rendered(result: Dictionary, renderer: OpenUIRenderer) -> void:
+	if renderer != _active:
+		return
 	var meta: Dictionary = result.get("meta", {})
 	_stats.text = "%d statements, %d errors, %d chars, %.1fs%s" % [
-		meta.get("statementCount", 0), (meta.get("errors", []) as Array).size(), _source.text.length(),
+		meta.get("statementCount", 0), (meta.get("errors", []) as Array).size(), _active.get_text().length(),
 		(Time.get_ticks_msec() - _turn_started) / 1000.0, "  streaming" if _active != null and _active.is_streaming() else ""]
 
 
@@ -182,14 +198,15 @@ func _on_response_finished(_full_text: String) -> void:
 	_send_button.disabled = false
 	_stop_button.disabled = true
 	if _active != null:
-		_on_rendered(_active.get_result())
+		_on_rendered(_active.get_result(), _active)
 
 
 func _on_request_failed(message: String) -> void:
 	_send_button.disabled = false
 	_stop_button.disabled = true
 	if _active != null:
-		_active.set_text("root = TextCallout(\"error\", \"The request failed\", %s)" % JSON.stringify(message), true)
+		_plain.hide()
+		_active.set_text("root = TextCallout(\"danger\", \"The request failed\", %s)" % JSON.stringify(message), true)
 
 
 func _stop() -> void:
@@ -205,8 +222,32 @@ func _finish_active() -> void:
 
 
 func _on_mode_selected(index: int) -> void:
+	if _client.replay_mode != (index == 0):
+		_client.reset_history()
 	_client.replay_mode = index == 0
 	_live_settings.visible = index == 1
+
+
+func _on_endpoint_changed(url: String) -> void:
+	_stop()
+	_client.reset_history()
+	_client.base_url = url
+	_client.api_key = ""
+	_api_key.clear()
+	_key_hint.text = "Enter a key for this endpoint. It stays in memory."
+
+
+func _fit_web() -> void:
+	var compact := size.x < 1100
+	$Margin/Columns/Sidebar.visible = not compact
+	_show_source(not compact and %ShowSource.button_pressed)
+
+
+func _show_source(enabled: bool) -> void:
+	_source_panel.visible = enabled
+	if enabled and _active != null:
+		_source.text = _active.get_text()
+		_source.scroll_vertical = _source.get_line_count()
 
 
 func _on_light_toggled(on: bool) -> void:

@@ -2,5 +2,6 @@
 *.import
 !addons/openui/**/*.import
 tools/node_modules
-export_presets.cfg
+build/
+web/node_modules/
 *.tmp

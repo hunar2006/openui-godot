@@ -26,7 +26,7 @@ jobs:
       matrix:
         version: ['4.3', '4.5.1']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - run: bash .github/install-godot.sh "${{ matrix.version }}"
       - name: Import and run all suites
         run: |
@@ -43,8 +43,8 @@ jobs:
       OPENUI_TELEMETRY_DISABLED: '1'
       DO_NOT_TRACK: '1'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: '24'
       - name: Rebuild signatures, prompts and every expected prefix
@@ -56,3 +56,82 @@ jobs:
           npm run gen-messages
           git diff --exit-code --stat -- ../addons/openui/library ../tests/expected
           test -z "$(git ls-files --others --exclude-standard ../tests/expected)"
+
+  web:
+    name: Web export
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/cache@v5
+        with:
+          path: ~/.local/share/godot/export_templates/4.5.1.stable
+          key: web-release-4.5.1
+      - run: bash .github/install-godot.sh 4.5.1 web
+      - name: Build the demo without threads
+        run: |
+          mkdir -p build/web
+          godot --headless --import
+          godot --headless --export-release Web build/web/index.html 2>&1 | tee export.log
+          if grep -E 'SCRIPT ERROR:|^ERROR:' export.log; then exit 1; fi
+          test -s build/web/index.wasm && test -s build/web/index.pck
+          du -h build/web/*
+          test "$(stat -c%s build/web/index.pck)" -lt 3000000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: demo
+          path: build/web
+          retention-days: 3
+      - uses: actions/upload-pages-artifact@v3
+        if: github.ref == 'refs/heads/main'
+        with:
+          path: build/web
+
+  browser:
+    name: Browser ${{ matrix.browser }}
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chrome, msedge, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v5
+        with:
+          name: demo
+          path: build/web
+      - name: Check replay and delayed SSE in Godot
+        env:
+          LIBGL_ALWAYS_SOFTWARE: '1'
+          WEBKIT_DISABLE_DMABUF_RENDERER: '1'
+        run: |
+          npm install --prefix web --no-save --ignore-scripts playwright@1.66.0
+          web/node_modules/.bin/playwright install --with-deps "${{ matrix.browser }}"
+          xvfb-run -a node web/smoke.mjs "${{ matrix.browser }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots-${{ matrix.browser }}
+          path: build/*.png
+          if-no-files-found: ignore
+          retention-days: 3
+
+  pages:
+    name: Publish demo
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.PAGES_ENABLED == 'true'
+    needs: [test, reference, browser]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deploy

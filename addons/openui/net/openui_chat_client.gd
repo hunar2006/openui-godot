@@ -25,10 +25,13 @@ signal response_finished(full_text: String)
 ## Emitted when the request fails (network, HTTP status or API error).
 signal request_failed(message: String)
 
-const ENV_KEYS := ["OPENUI_API_KEY", "NEBIUS_API_KEY", "OPENAI_API_KEY"]
+const NEBIUS := "https://api.tokenfactory.nebius.com/v1"
+const OPENUI_GATEWAY := "https://api.thesys.dev/v1"
+const OPENAI := "https://api.openai.com/v1"
+const IDLE_TIMEOUT_MS := 60000
 
 ## Base URL of the OpenAI compatible API (without /chat/completions).
-@export var base_url := "https://api.tokenfactory.nebius.com/v1"
+@export var base_url := NEBIUS
 ## Model name.
 @export var model := "meta-llama/Llama-3.3-70B-Instruct"
 @export_range(0.0, 2.0, 0.05) var temperature := 0.3
@@ -58,21 +61,34 @@ var history: Array[Dictionary] = []
 var _http: HTTPClient
 var _state := 0 # 0 idle, 1 connecting, 2 requesting, 3 reading
 var _body := ""
-var _line_buffer := ""
 var _raw := PackedByteArray()
 var _text := ""
 var _status := 0
 var _path := ""
 var _replay_text := ""
 var _replay_pos := 0.0
+var _last_activity := 0
 
 
 func _ready() -> void:
-	if api_key == "":
-		for k in ENV_KEYS:
-			if OS.has_environment(k):
-				api_key = OS.get_environment(k)
-				break
+	if api_key != "" or OS.has_feature("web"):
+		return
+	# Never send a key from the environment to a different provider.
+	if base_url == NEBIUS and OS.get_environment("NEBIUS_API_KEY") == "":
+		if OS.get_environment("OPENUI_API_KEY") != "":
+			base_url = OPENUI_GATEWAY
+			model = "openai/gpt-4.1-mini"
+		elif OS.get_environment("OPENAI_API_KEY") != "":
+			base_url = OPENAI
+			model = "gpt-4.1-mini"
+	var keys := {NEBIUS: "NEBIUS_API_KEY", OPENUI_GATEWAY: "OPENUI_API_KEY", OPENAI: "OPENAI_API_KEY"}
+	if keys.has(base_url):
+		api_key = OS.get_environment(keys[base_url])
+
+
+func _exit_tree() -> void:
+	cancel()
+	api_key = ""
 
 
 ## The system prompt sent to the model, generated from the library the same
@@ -144,6 +160,8 @@ func cancel() -> void:
 	_http = null
 	_state = 0
 	_replay_text = ""
+	_body = ""
+	_raw.clear()
 
 
 func _start_request(messages: Array) -> void:
@@ -169,8 +187,7 @@ func _start_request(messages: Array) -> void:
 		_fail("Could not connect to %s (%s)" % [host, error_string(err)])
 		return
 	_text = ""
-	_line_buffer = ""
-	_raw = PackedByteArray()
+	_last_activity = Time.get_ticks_msec()
 	_state = 1
 	if renderer != null:
 		renderer.clear()
@@ -189,8 +206,14 @@ func _process(delta: float) -> void:
 		return
 	if _http == null:
 		return
+	if Time.get_ticks_msec() - _last_activity > IDLE_TIMEOUT_MS:
+		_fail("The stream timed out. Try again or switch to replay.")
+		return
 	_http.poll()
 	var status := _http.get_status()
+	if status == HTTPClient.STATUS_CONNECTION_ERROR:
+		_fail("Could not reach the model. Check your connection and browser CORS access." if OS.has_feature("web") else "Connection lost.")
+		return
 	match _state:
 		1:
 			if status == HTTPClient.STATUS_CONNECTED:
@@ -202,18 +225,19 @@ func _process(delta: float) -> void:
 					_fail("Request failed: " + error_string(err))
 				else:
 					_state = 2
-			elif status in [HTTPClient.STATUS_CANT_CONNECT, HTTPClient.STATUS_CANT_RESOLVE, HTTPClient.STATUS_CONNECTION_ERROR, HTTPClient.STATUS_TLS_HANDSHAKE_ERROR]:
+			elif status in [HTTPClient.STATUS_CANT_CONNECT, HTTPClient.STATUS_CANT_RESOLVE, HTTPClient.STATUS_TLS_HANDSHAKE_ERROR]:
 				_fail("Could not connect (status %d)" % status)
 		2:
 			if status == HTTPClient.STATUS_BODY or (status == HTTPClient.STATUS_CONNECTED and _http.has_response()):
 				_status = _http.get_response_code()
 				_state = 3
-			elif status in [HTTPClient.STATUS_CONNECTION_ERROR, HTTPClient.STATUS_DISCONNECTED]:
+			elif status == HTTPClient.STATUS_DISCONNECTED:
 				_fail("Connection lost")
 		3:
 			if status == HTTPClient.STATUS_BODY:
 				var chunk := _http.read_response_body_chunk()
 				if chunk.size() > 0:
+					_last_activity = Time.get_ticks_msec()
 					_on_bytes(chunk)
 			elif status in [HTTPClient.STATUS_CONNECTED, HTTPClient.STATUS_DISCONNECTED]:
 				_end_of_body()
@@ -221,64 +245,70 @@ func _process(delta: float) -> void:
 
 func _on_bytes(chunk: PackedByteArray) -> void:
 	if _status != 200:
-		_raw.append_array(chunk)
+		# Provider error bodies can echo credentials. Do not display or log them.
+		_fail("HTTP %d. Check the model and key, or switch to replay." % _status)
 		return
 	_raw.append_array(chunk)
+	if _raw.size() > 1048576:
+		_fail("The model sent an oversized event.")
+		return
 	# Only decode up to the last newline so multi-byte characters never split.
 	var last_nl := -1
-	for i in range(_raw.size() - 1, -1, -1):
+	for i in range(_raw.size() - 1, _raw.size() - chunk.size() - 1, -1):
 		if _raw[i] == 10:
 			last_nl = i
 			break
 	if last_nl < 0:
 		return
-	_line_buffer += _raw.slice(0, last_nl + 1).get_string_from_utf8()
+	var text := _raw.slice(0, last_nl + 1).get_string_from_utf8()
 	_raw = _raw.slice(last_nl + 1)
-	var lines := _line_buffer.split("\n")
-	_line_buffer = lines[-1]
-	for i in lines.size() - 1:
-		_on_sse_line(lines[i].strip_edges(false, true))
+	_consume_events(text)
 
 
-## Handles one Server-Sent Events line. Public so it can be tested.
-func _on_sse_line(line: String) -> void:
-	if not line.begins_with("data:"):
-		return
-	var payload := line.substr(5).strip_edges()
-	if payload == "[DONE]":
-		return
-	var data: Variant = _parse_json(payload)
-	if not data is Dictionary:
-		return
-	if data.get("error") != null:
-		var e: Variant = data["error"]
-		_fail(str(e.get("message", e)) if e is Dictionary else str(e))
-		return
-	var choices: Variant = data.get("choices")
-	if choices is Array and not choices.is_empty() and choices[0] is Dictionary:
-		var d: Variant = choices[0].get("delta", choices[0].get("message"))
-		if d is Dictionary and d.get("content") is String:
-			_append(d["content"])
+## One network read can contain many events. Parse the UI once for the batch.
+func _consume_events(text: String) -> void:
+	var delta := ""
+	var done := false
+	for line in text.split("\n", false):
+		if not line.begins_with("data:"):
+			continue
+		var payload := line.substr(5).strip_edges()
+		if payload == "[DONE]":
+			done = true
+			break
+		var data: Variant = _parse_json(payload)
+		if not data is Dictionary:
+			continue
+		if data.get("error") != null:
+			_fail("The model stopped with an error. Try another model or switch to replay.")
+			return
+		var choices: Variant = data.get("choices")
+		if choices is Array and not choices.is_empty() and choices[0] is Dictionary:
+			var d: Variant = choices[0].get("delta", choices[0].get("message"))
+			if d is Dictionary and d.get("content") is String:
+				delta += d["content"]
+	var request := _http
+	if delta != "":
+		_append(delta)
+	if done and request == _http:
+		_finish_request()
 
 
 func _end_of_body() -> void:
+	var request := _http
+	if not _raw.is_empty():
+		_consume_events(_raw.get_string_from_utf8())
+	if request == _http:
+		_finish_request()
+
+
+func _finish_request() -> void:
 	if _status != 200:
-		var body := _raw.get_string_from_utf8()
-		var parsed: Variant = _parse_json(body)
-		var msg := body.substr(0, 300)
-		if parsed is Dictionary and parsed.get("error") != null:
-			var e: Variant = parsed["error"]
-			msg = str(e.get("message", e)) if e is Dictionary else str(e)
-		elif parsed is Dictionary and parsed.get("detail") != null:
-			msg = str(parsed["detail"])
-		_fail("HTTP %d: %s" % [_status, msg])
+		_fail("HTTP %d. Check the model and key, or switch to replay." % _status)
 		return
-	if _line_buffer != "" or _raw.size() > 0:
-		_line_buffer += _raw.get_string_from_utf8()
-		_raw = PackedByteArray()
-		for l in _line_buffer.split("\n"):
-			_on_sse_line(l.strip_edges(false, true))
-		_line_buffer = ""
+	if _text.strip_edges() == "":
+		_fail("The model returned no text. Try another model or switch to replay.")
+		return
 	cancel()
 	_finish()
 
