@@ -4,7 +4,9 @@
 
 **Give a character more than a text box.** Mira can offer a price slider, check her shelves and sell you a potion. The model writes [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax). Godot builds native controls as the answer streams. Your game owns the inventory.
 
-[Try the demos](#demos) · [Coverage](docs/COVERAGE.md) · [Streaming benchmark](#streaming-benchmark) · [Architecture](docs/ARCHITECTURE.md)
+**[Play Mira's shop](https://hunar2006.github.io/openui-godot/)** · **[Open the dashboard](https://hunar2006.github.io/openui-godot/#chat)** · [Three minute tour](#demos) · [Coverage](docs/COVERAGE.md) · [Benchmark](#streaming-benchmark) · [Architecture](docs/ARCHITECTURE.md)
+
+No install or key needed. The first answer is a local replay. Buy a potion to see the game update, or watch a chart appear while its data is still arriving.
 
 **Install:** Copy `addons/openui` into a Godot 4.3+ project and enable **OpenUI** in Project Settings > Plugins.
 
@@ -114,9 +116,11 @@ Assign any of `addons/openui/theme/openui_theme_dark.tres`, `openui_theme_light.
 
 ## Demos
 
-**In Godot:** Open this project and press Play. Try **Show me a sales dashboard**, then open Mira's shop from the sidebar. Both demos start with a local replay.
+**In a browser:** [Mira's shop](https://hunar2006.github.io/openui-godot/) opens the game. [Dashboard](https://hunar2006.github.io/openui-godot/#chat) opens the chat and streams a report. GitHub Actions publishes the web export from `main` after the renderer, reference, benchmark and browser checks pass.
 
-**In a browser:** Download the `demo` artifact from a successful [Renderer run](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml), unzip it and run `python -m http.server 8000` in the folder with `index.html`. Open [Mira](http://localhost:8000/) or the [dashboard](http://localhost:8000/#chat). No Godot install, key or special server headers needed.
+**In Godot:** Open this project and press Play. Try **Show me a sales dashboard**, then open Mira's shop from the sidebar.
+
+**To try a branch:** Download its `demo` artifact from [Renderer CI](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml), unzip it and run `python -m http.server 8000` beside `index.html`. Open [Mira](http://localhost:8000/) or the [dashboard](http://localhost:8000/#chat).
 
 **Three minutes to try it**
 
@@ -138,7 +142,9 @@ Both scenes take `-- --autoplay --shots=DIR` to play a scripted tour and save sc
 
 ## Spec coverage
 
-CI checks 82 signatures and 302 props for order, optional arguments and bindings. That checks the interface, not every interaction. The [coverage table](docs/COVERAGE.md) lists each component, language feature, builtin and action, including differences in Markdown, chart layouts and form data.
+**82 components: 74 full, 8 partial, 0 missing.** These are behavioral review ratings, not a claim of pixel parity. CI checks 82 signatures and 302 props for order, optional arguments and bindings, and checks these counts against the [component audit](docs/COVERAGE.md).
+
+The tests exercise card actions and nested links, table edits across reorders, missing chart samples, form defaults, and selected tabs while the response changes. The [eight remaining differences](docs/COVERAGE.md#remaining-differences) concern flex layout, accessibility, rich text, code highlighting, dates and range sliders.
 
 ## Streaming benchmark
 
