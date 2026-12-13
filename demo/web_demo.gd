@@ -2,7 +2,10 @@ extends Node
 ## Only the demos know about the web shell. The addon uses HTTPClient on all platforms.
 
 const CHAT := "res://demo/chat/chat_demo.tscn"
-const MIRA := "res://demo/shop/shop_demo.tscn"
+const MIRA := "res://demo/market/market_demo.tscn"
+
+## Set when the header button opens the market, so it skips the title screen.
+var skip_title := false
 
 var _shell: JavaScriptObject
 var _callback: JavaScriptObject
@@ -55,8 +58,11 @@ func _on_command(args: Array) -> void:
 		"mira", "chat":
 			var shop: bool = args[0] == "mira"
 			if shop != _in_shop:
+				skip_title = shop
 				get_tree().change_scene_to_file(MIRA if shop else CHAT)
-			elif not shop:
+			elif shop:
+				_client.get_parent().call("open_from_shell")
+			else:
 				_client.get_parent().call("send_user", "Show me a sales dashboard")
 		"settings":
 			if _client.is_live_request():

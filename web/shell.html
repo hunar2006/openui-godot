@@ -57,7 +57,7 @@
   <header>
     <strong>OpenUI for Godot</strong>
     <nav aria-label="Demos">
-      <button id="mira" disabled>Mira's shop</button>
+      <button id="mira" disabled>Marsh Market</button>
       <button id="chat" disabled>Dashboard</button>
     </nav>
     <span id="status">Replay · No key needed</span>
@@ -79,10 +79,10 @@
           <path fill="#3f5f7a" d="M9 69L14 59H50L55 69Z"/>
           <path stroke="#ffca68" stroke-width="2" d="M17 63H47"/>
         </svg>
-        <h1>Mira's Curios</h1>
-        <p>Buy a potion. Talk down the price. Watch your bag.</p>
+        <h1>Marsh Market</h1>
+        <p>Buy, take a job, forge a blade. Every panel is OpenUI.</p>
         <progress aria-label="Download"></progress>
-        <div id="progress" role="status">Opening the shop in Godot…</div>
+        <div id="progress" role="status">Opening the market in Godot…</div>
         <noscript>Enable JavaScript to run Godot.</noscript>
       </section>
     </div>
@@ -210,7 +210,7 @@
       }
       await engine.startGame({
         canvas, persistentPaths: [],
-        args: [location.hash === '#chat' ? 'res://demo/chat/chat_demo.tscn' : 'res://demo/shop/shop_demo.tscn'],
+        args: [location.hash === '#chat' ? 'res://demo/chat/chat_demo.tscn' : 'res://demo/market/market_demo.tscn'],
         onProgress(loaded, total) {
           if (total > 0) {
             progress.value = loaded / total;

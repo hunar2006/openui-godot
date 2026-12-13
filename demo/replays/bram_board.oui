@@ -1,0 +1,14 @@
+$job = "lantern"
+board = Query("get_quests", {}, {gold: 150, lantern: {status: "open", label: "Open", button: "Take the job"}, potions: {status: "open", label: "Open", button: "Take the job"}, troll: {status: "open", label: "Open", button: "Take the job"}})
+root = Stack([hello, jobs, result, actions])
+hello = TextContent("Evening, traveller. The marsh never sleeps, so neither does the watch. I've got work if you've got boots.", "large")
+jobs = Tabs([TabItem("troll", "The bog troll", [troll_head, TagBlock(["150 gold", "Dangerous", board.troll.label]), troll_steps, Buttons([Button(board.troll.button, Action([@Set($job, "troll"), @Run(work), @Run(board)]), "primary")])]), TabItem("potions", "Supplies for the watch", [potions_head, TagBlock(["70 gold", "Watch badge", board.potions.label]), potions_steps, Buttons([Button(board.potions.button, Action([@Set($job, "potions"), @Run(work), @Run(board)]), "primary")])]), TabItem("lantern", "Light for the ferry", [lantern_head, TagBlock(["40 gold", "Easy", board.lantern.label]), lantern_steps, Buttons([Button(board.lantern.button, Action([@Set($job, "lantern"), @Run(work), @Run(board)]), "primary")])])])
+lantern_head = CardHeader("Light for the ferry", "Old Wen's ferry lamp went under in the storm. She needs a new one before the fog rolls in.")
+lantern_steps = Steps([StepsItem("Buy a Lantern", "Mira sells them for 15 gold."), StepsItem("Bring it to me", "I'll row it across myself.")])
+potions_head = CardHeader("Supplies for the watch", "Two of my lads came back from patrol bitten and grumpy. Mostly grumpy.")
+potions_steps = Steps([StepsItem("Buy two Healing Potions", "Mira's red ones. Don't let her sell you the blue."), StepsItem("Hand them in", "You get coin and a watch badge.")])
+troll_head = CardHeader("The bog troll", "Something big is eating the reed boats. Iron won't do. It needs an edge.")
+troll_steps = Steps([StepsItem("Get an Iron Sword", "Mira keeps two behind the counter."), StepsItem("Have Tilda forge it keen", "Her forge is the one that never goes out."), StepsItem("Show me the Keen Sword", "Then the troll is your problem, and the bounty is yours.")])
+work = Mutation("quest", {id: $job})
+result = work.status == "success" ? Callout("success", work.data.title, work.data.message) : work.status == "error" ? Callout("warning", "Not yet", work.error) : null
+actions = Buttons([Button("Tell me about the troll", @ToAssistant("Tell me about the troll"), "secondary"), Button("Goodbye", @ToAssistant("Goodbye"), "tertiary")])

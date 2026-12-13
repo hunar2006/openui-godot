@@ -1,0 +1,12 @@
+$recipe = "keen_sword"
+forge = Query("get_forge", {}, {gold: 150, bag: [], keen_sword: {label: "Missing materials"}, ironbound_shield: {label: "Missing materials"}, storm_lantern: {label: "Missing materials"}})
+root = Stack([hello, recipes, bag, result, actions])
+hello = TextContent("Mind the sparks. Bring me plain steel and I'll give it back with a temper. Pick a job.", "large")
+recipes = Stack([sword, shield, lamp], "row", "m", "stretch", "start", true)
+sword = Card([CardHeader("Keen Sword", "Iron Sword + 20 gold"), TextContent("An edge fine enough for troll hide.", "small"), TagBlock([forge.keen_sword.label]), Buttons([Button("Forge it", Action([@Set($recipe, "keen_sword"), @Run(craft), @Run(forge)]), "primary")])], "card")
+shield = Card([CardHeader("Ironbound Shield", "Oak Shield + 25 gold"), TextContent("Oak heart, iron rim, stubborn as me.", "small"), TagBlock([forge.ironbound_shield.label]), Buttons([Button("Forge it", Action([@Set($recipe, "ironbound_shield"), @Run(craft), @Run(forge)]), "primary")])], "card")
+lamp = Card([CardHeader("Storm Lantern", "Lantern + Healing Potion"), TextContent("Burns blue and never blows out.", "small"), TagBlock([forge.storm_lantern.label]), Buttons([Button("Forge it", Action([@Set($recipe, "storm_lantern"), @Run(craft), @Run(forge)]), "primary")])], "card")
+bag = Card([CardHeader("What you're carrying"), Table([Col("Item", forge.bag.name), Col("Count", forge.bag.count, "number")])], "sunk")
+craft = Mutation("craft", {recipe: $recipe})
+result = craft.status == "success" ? Callout("success", craft.data.title, craft.data.message) : craft.status == "error" ? Callout("warning", "Tilda shakes her head", craft.error) : null
+actions = Buttons([Button("How does tempering work?", @ToAssistant("How does tempering work?"), "secondary"), Button("Goodbye", @ToAssistant("Goodbye"), "tertiary")])
