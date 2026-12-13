@@ -59,11 +59,13 @@ func _count(node: Node) -> int:
 
 func _test_builders_cover_library() -> void:
 	var lib := OpenUILibrary.default_library()
-	var missing: Array = []
+	var data_only: Array = []
 	for n in lib.component_names():
-		if lib.get_builder(n) == null and not n in OpenUIDefaultBuilders.DATA_ONLY:
-			missing.append(n)
-	t.check(missing.is_empty(), "every default component has a native builder", "missing: " + str(missing))
+		if lib.get_builder(n) == null:
+			data_only.append(n)
+	t.check(data_only.size() == OpenUIDefaultBuilders.DATA_ONLY.size() and
+			data_only.all(func(n: String) -> bool: return n in OpenUIDefaultBuilders.DATA_ONLY),
+			"only data components lack a native builder", str(data_only))
 
 
 func _test_fixtures_stream() -> void:

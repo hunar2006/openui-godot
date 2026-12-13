@@ -1,31 +1,33 @@
-# openui-godot
+# OpenUI for Godot
 
-A native [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax) renderer for Godot 4. A language model writes OpenUI Lang, and Godot draws it as real `Control` nodes, live, while the text is still streaming in.
+[![Renderer CI](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml)
 
-Pure GDScript, no C#, no web view. Godot 4.3 or newer.
+**Give a character more than a text box.** Mira can offer a price slider, check her shelves and sell you a potion. The model writes [OpenUI Lang](https://www.openui.com/docs/openui-lang/syntax). Godot builds native controls as the answer streams. Your game owns the inventory.
 
-![Chat demo: a dashboard builds itself as the model streams](docs/images/chat_streaming.gif)
+[Try the demos](#demos) · [Coverage](docs/COVERAGE.md) · [Streaming benchmark](#streaming-benchmark) · [Architecture](docs/ARCHITECTURE.md)
 
-![Mira the shopkeeper: her dialogue box is OpenUI, and its buttons buy from the game's real inventory](docs/images/shop_streaming.gif)
+**Install:** Copy `addons/openui` into a Godot 4.3+ project and enable **OpenUI** in Project Settings > Plugins.
+
+![Mira streams a shop interface. Buying an item changes the player's gold and bag.](docs/images/shop_streaming.gif)
+
+**Why Godot?** Its free engine already draws a tree of native controls. Each OpenUI component can become a real Godot node, with the same focus, signals and themes as the rest of your game. Pure GDScript. No C# or web view.
 
 ## What you get
 
-- **A faithful parser.** The tokenizer, Pratt expression parser, materializer and validation are ported from the reference implementation, `@openuidev/lang-core` 1.3.0. Every fixture is checked against lang-core's own output for the full text and for every prefix.
-- **Progressive rendering.** On every chunk the whole text so far is parsed again, the same way lang-core does it. Unresolved references are dropped until they arrive, and the renderer diffs by component id, so existing nodes are reused and only new ones are created (with a short appear tween).
-- **The whole default library.** All 82 components of `@openuidev/react-ui`'s `openuiLibrary` are registered with the exact same signatures. The 71 visible ones have native builders, and the other 11 (`Col`, `Series`, `SelectItem` and the like) are data only.
+- **A tested parser.** The tokenizer, Pratt expression parser, materializer and validation are ported from `@openuidev/lang-core` 1.3.0. Every fixture is checked against the reference output for the full text and for every prefix.
+- **Progressive rendering.** Finished statements are cached. Cards, tables and charts fill in as their data arrives. Input edits survive later chunks.
+- **The default library.** All 82 signatures from `@openuidev/react-ui` 0.20.3, with 71 native builders and 11 data components. See [prop by prop differences](docs/COVERAGE.md).
 - **Actions, state, forms and tools.** `@ToAssistant`, `@OpenUrl`, `@Set`, `@Reset`, `@Run`, `Action([...])`, `$state` bindings, form validation, `Query()` and `Mutation()` through a tool handler you provide.
-- **A streaming client.** `OpenUIChatClient` streams OpenAI compatible chat completions over Server-Sent Events with `HTTPClient`, and builds its system prompt from the component library exactly like `library.prompt()`.
+- **A streaming client.** `OpenUIChatClient` reads OpenAI compatible event streams with `HTTPClient` and builds the system prompt from your library.
 - **Swappable themes.** Every component styles itself through `OpenUI*` theme type variations. Three `.tres` presets ship: dark, light and parchment.
 
 ## Install
 
-Copy `addons/openui` into your project, then turn on **OpenUI** in Project > Project Settings > Plugins.
-
 ```sh
-cp -r openui-godot/addons/openui your-project/addons/
+mkdir -p your-project/addons && cp -r openui-godot/addons/openui your-project/addons/
 ```
 
-The repo uses the Asset Library layout: you can also import a zip of this repo from the AssetLib tab and keep only `addons/openui`.
+Enable the plugin so exported games include the library and icon data. You can also import the repo zip from the AssetLib tab and keep only `addons/openui`.
 
 ## Usage
 
@@ -36,7 +38,7 @@ func _ready() -> void:
 	var ui := OpenUIRenderer.new()
 	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(ui)
-	ui.assistant_message.connect(func(msg, _context, _form): print("User picked: ", msg))
+	ui.assistant_message.connect(func(msg: String, _context: Variant, _form: Variant) -> void: print("User picked: ", msg))
 	ui.set_text('root = Card([CardHeader("Hello"), Button("Say hi")])', true)
 ```
 
@@ -49,7 +51,7 @@ add_child(client)
 client.send("Show me a sales dashboard")
 ```
 
-The client defaults to Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1`, model `meta-llama/Llama-3.3-70B-Instruct`). `base_url`, `model`, `temperature` and `max_tokens` are exported. The API key is never stored in a scene: set `client.api_key` in code or export `NEBIUS_API_KEY`, `OPENUI_API_KEY` or `OPENAI_API_KEY`. With no key, `send()` replays the text you pass as `replay_text` character by character, so the demos work offline.
+The client defaults to Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1`, model `meta-llama/Llama-3.3-70B-Instruct`). On desktop, set `NEBIUS_API_KEY`, `OPENUI_API_KEY` or `OPENAI_API_KEY` in the environment. The client reads a key only for its matching provider. Without a key, `send()` plays the `replay_text` argument if supplied.
 
 ### Renderer API
 
@@ -58,17 +60,19 @@ The client defaults to Nebius Token Factory (`https://api.tokenfactory.nebius.co
 | `set_text(full_text, complete)` | Render the text received so far. Cheap to call on every chunk. |
 | `append_text(chunk)`, `finish()`, `clear()` | Streaming helpers. |
 | `source` (exported) | Set a complete program from the inspector. |
-| `signal assistant_message(message, context, form_state)` | `@ToAssistant`, or a button with no action. Send it back as the user's next turn. `OpenUIChatClient.send_action()` builds the message exactly like react-ui. |
+| `signal assistant_message(message, context, form_state)` | `@ToAssistant`, or a button with no action. Pass the arguments to `OpenUIChatClient.send_action()` for the next turn. |
 | `signal url_requested(url)` | `@OpenUrl`. Only `http` and `https` are passed to `OS.shell_open` (turn off with `open_urls`). |
-| `signal action(event)` | Every action, in lang-core's `ActionEvent` shape. |
+| `signal action(event)` | Emits the type, params, message, form name and flat form values for assistant, link and custom actions. |
 | `signal state_changed(name, value)` | A `$variable` changed. |
 | `get_form_values(form)`, `get_state()`, `set_state(name, value)` | Read forms and state from code. |
-| `tool_handler` | `func(tool: String, args: Dictionary) -> Variant` for `Query()` and `Mutation()`. Return the result, or a Signal that emits it. |
+| `tool_handler` | `func(tool: String, args: Dictionary) -> Variant` for automatic queries. Return a result or a Signal that emits one. |
+| `mutation_handler` | Handles mutations fired by `@Run`. Falls back to `tool_handler` if unset. |
+| `get_query_status(id)` | Read `status` and `error` for a query. |
 | `library` | The `OpenUILibrary` used for parsing and rendering. |
 
 ### Your own components
 
-Register a component with its JSON schema and a builder. It is parsed, validated and listed in the generated system prompt like any built-in one.
+Register a component with its JSON schema and a builder. The parser validates it and the system prompt lists it alongside the default components.
 
 ```gdscript
 class StarsBuilder extends OpenUIComponentBuilder:
@@ -84,21 +88,25 @@ func _ready() -> void:
 	$OpenUIRenderer.library = lib
 ```
 
-`lib.set_builder("Button", MyButtonBuilder.new())` replaces how a built-in component renders.
+`lib.set_builder("Button", MyButtonBuilder.new())` replaces how a default component renders.
 
 ### Game state through tools
 
-`Query()` and `Mutation()` call your `tool_handler`, so a model can build UI that reads and changes real game state:
+Keep automatic queries read only. Give purchases a separate handler so a generated `Query("buy", ...)` cannot spend gold. Check the item, price and stock in your game.
 
 ```gdscript
-renderer.tool_handler = func(tool: String, args: Dictionary) -> Variant:
-	match tool:
-		"get_shop": return {"gold": gold, "items": items}
-		"buy": return buy(args["item"])  # return {"error": "..."} to fail
+renderer.tool_handler = func(tool: String, _args: Dictionary) -> Variant:
+	if tool == "get_shop":
+		return {"gold": gold, "items": items}
+	return {"error": "unknown query"}
+
+renderer.mutation_handler = func(tool: String, args: Dictionary) -> Variant:
+	if tool == "buy":
+		return buy(args.get("item", ""))
 	return {"error": "unknown tool"}
 ```
 
-Pass your tools to the client with `client.prompt_options = {"toolCalls": true, "tools": [...]}` and the prompt documents them the way lang-core does.
+Pass your tools to the client with `client.prompt_options = {"toolCalls": true, "tools": [...]}`. See [Mira's tool definitions](demo/shop/shop_demo.gd).
 
 ### Themes
 
@@ -106,10 +114,19 @@ Assign any of `addons/openui/theme/openui_theme_dark.tres`, `openui_theme_light.
 
 ## Demos
 
-Open the project in Godot and press Play.
+**In Godot:** Open this project and press Play. Try **Show me a sales dashboard**, then open Mira's shop from the sidebar. Both demos start with a local replay.
 
-- **Chat** (`demo/chat/chat_demo.tscn`, the main scene). Type a request and native UI builds live. Toggle **Show OpenUI Lang** to watch the source stream next to it. **Replay** mode needs no key: it streams canned answers from `demo/replays/` character by character. **Live** mode takes a base URL, model and key (the key field is never saved).
-- **Mira the shopkeeper** (`demo/shop/shop_demo.tscn`, or the button in the chat sidebar). An NPC whose dialogue box is an `OpenUIRenderer`. Her lines use `Query("get_shop")`, `Mutation("buy")` and `Mutation("haggle")`, which the game implements, so buying really moves gold, stock on the drawn shelves and your bag. With a key she is played by the model, with the tools in her system prompt.
+**In a browser:** Download the `demo` artifact from a successful [Renderer run](https://github.com/hunar2006/openui-godot/actions/workflows/ci.yml), unzip it and run `python -m http.server 8000` in the folder with `index.html`. Open [Mira](http://localhost:8000/) or the [dashboard](http://localhost:8000/#chat). No Godot install, key or special server headers needed.
+
+**Three minutes to try it**
+
+1. **Buy a potion.** Watch the shelf, gold and bag change together. The local game runs the purchase, even in replay.
+2. **Haggle.** Try 15 gold, then 21. The slider updates Mira's reply. Make each offer to see a refusal and a sale.
+3. **Open Dashboard.** On a wide screen watch the source beside the controls. Ask for a trip, submit an empty form, then fill it in and try again.
+
+![A dashboard builds itself as the answer streams](docs/images/chat_streaming.gif)
+
+Replay uses the programs in `demo/replays`. **Use your key** enables live turns with Nebius. Opening either scene still plays a free replay. **Ask Nebius** and new messages may cost credits. Clear the key with **Use replay** or reload the page. The desktop chat also supports a custom endpoint. Never ship a provider key with a game.
 
 Both scenes take `-- --autoplay --shots=DIR` to play a scripted tour and save screenshots, which is how the images here were made.
 
@@ -121,38 +138,23 @@ Both scenes take `-- --autoplay --shots=DIR` to play a scripted tour and save sc
 
 ## Spec coverage
 
-### Language
+CI checks 82 signatures and 302 props for order, optional arguments and bindings. That checks the interface, not every interaction. The [coverage table](docs/COVERAGE.md) lists each component, language feature, builtin and action, including differences in Markdown, chart layouts and form data.
 
-| Feature | Status |
-| --- | --- |
-| Statements `id = Expression`, `root` entry point, forward references | Supported |
-| Positional arguments in schema order, optional trailing arguments dropped | Supported |
-| Strings, numbers, booleans, null, arrays, objects, references | Supported |
-| Streaming: re-parse per chunk, unresolved references dropped, partial nodes, auto closing of half typed tokens | Supported, checked on every prefix |
-| Validation errors (unknown component, missing required, bad enum, unknown function) | Supported, same codes as lang-core |
-| Operators `+ - * / % == != < > <= >= && \|\| !`, ternaries, member and index access, array pluck | Supported, with lang-core's JavaScript coercions |
-| Actions `@ToAssistant`, `@OpenUrl`, `@Set`, `@Reset`, `@Run`, `Action([...])` | Supported |
-| `$state` variables and two way bindings on inputs | Supported |
-| Built-ins `@Count @Sum @Avg @Min @Max @Round @Abs @Floor @Ceil @First @Last @Sort @Filter @Each` | Supported |
-| `Query()` with refresh interval, `Mutation()` with status, data and error | Supported through `tool_handler` |
-| Form validation rules (required, email, url, numeric, min, max, minLength, maxLength, pattern) | Supported |
-| Message protocol (`]]>openui:` markers, context, attributes, action messages) | Supported, matches lang-core on 354 cases |
-| System prompt generation (`library.prompt()`), tools section, component groups | Supported, matches lang-core byte for byte |
-| Fenced ` ```openui-lang ` blocks and plain markdown answers | Supported |
-| Custom library `@functions` (`createLibrary({functions})`) | Not yet: the evaluator has a hook, but the parser still reports them as unknown |
+## Streaming benchmark
 
-### Components (default library)
+**3.29 ms per chunk at the median** for a report that grows to 1,392 controls across 1,061 chunks. The original renderer took 8.58 ms. Both produced the same parse digest across the stream.
 
-| Group | Components | Status |
-| --- | --- | --- |
-| Layout | Stack, Card, CardHeader, InlineHeader, Separator, Tabs, TabItem, Accordion, AccordionItem, Carousel, Modal, Steps, StepsItem | Supported |
-| Text | TextContent, Text, BoldText, Label, Callout, TextCallout, Tag, TagBlock, Icon, IconText | Supported. Icons use the bundled Lucide font (2,526 icons). |
-| Markdown and code | MarkDownRenderer, CodeBlock | Partial: headings, emphasis, inline and fenced code, links, lists, quotes and rules. Markdown tables are not drawn. Code gets simple keyword highlighting. |
-| Forms | Form, FormControl, Input, TextArea, Select, SelectItem, DatePicker, Slider, CheckBoxGroup, CheckBoxItem, RadioGroup, RadioItem, SwitchGroup, SwitchItem, Chips, ChipItem, OptionCards, OptionCard, Buttons, Button, IconButton | Supported |
-| Data | Table, Col, EditableTable, EntityList, ListBlock, ListItem, MetricIndicatorInline, MetricIndicatorWithStrikethrough | Supported |
-| Charts | BarChart, LineChart, AreaChart, HorizontalBarChart, SingleStackedBarChart, PieChart, RadialChart, RadarChart, ScatterChart, Series, ScatterSeries, Point, Slice | Supported, drawn with `_draw()` |
-| Media | Image, ImageBlock, ImageGallery, ImageText, ImageTextLarge | Supported: PNG, JPEG, WebP, BMP and SVG over http(s). Set `OpenUIRemoteImage.allow_network = false` to stay offline. |
-| Card blocks | SnippetCardBlock, OverviewCardBlock, ContextCardBlock, CompositeCardBlock, VisualCardBlock and their items | Supported |
+| Answer | Characters | Original p95 | Current p50 | Current p95 | Current p99 | Slowest |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Report | 16,729 | 15.93 | 3.29 | 6.51 | 7.76 | 10.68 |
+| Report with fences and corrections | 16,980 | 19.93 | 3.28 | 6.55 | 8.26 | 20.71 |
+| Markdown article | 10,077 | 3.45 | 1.50 | 3.00 | 3.20 | 3.72 |
+
+Milliseconds per chunk for parsing and updating controls, not drawing pixels or waiting for the network. [One CI run](https://github.com/hunar2006/openui-godot/actions/runs/49048701674/job/150872273437) compared `8874e39` and `ba1b591` on the same Xeon 6975P using headless Godot 4.5.1. These are not browser frame times.
+
+On the report, parser p95 fell from 12.04 to 1.31 ms. Control updates alone rose from 3.97 to 5.29 ms. The JavaScript reference took 0.50 ms at p95 for parsing alone on the same chunks with Node 24. Its final parse matched Godot.
+
+Run `godot --headless -s tools/benchmark.gd` after import. The [benchmark notes](docs/ARCHITECTURE.md#measuring-streaming) explain what is timed, how to compare the original renderer and how to replay the same chunks in JavaScript.
 
 ## Tests
 
@@ -164,12 +166,12 @@ godot --headless -s tests/run_tests.gd -- suites  # library, message and rendere
 
 The parser tests run every program in `tests/fixtures` (official examples from the docs, edge cases and the demo programs) through the GDScript parser, for the full text and for every prefix, both as a one shot parse and through the incremental stream parser, and compare the result with what lang-core produced. The renderer suite renders every prefix of every fixture and checks node reuse, actions, forms, state, queries, custom components, theme swapping and the shopkeeper's tools.
 
-Current result: 182 checks, 0 failures. That covers 27 fixtures and 21,077 parser prefixes compared with lang-core, plus 21,023 streamed prefixes rendered without a script error.
+27 fixtures cover 21,077 parser prefixes, including empty and final input. The renderer suite applies 21,023 intermediate prefixes to native nodes. CI also compares 354 message parses, four prompt snapshots and the default component signatures. A Godot script error fails CI even if every assertion passed.
 
 Expected outputs are generated from the reference packages:
 
 ```sh
-cd tools && npm install && npm run gen-fixtures && npm run gen-messages
+cd tools && npm install && npm run export-library && node check_coverage.mjs && npm run gen-fixtures && npm run gen-messages
 ```
 
 ## Project layout
@@ -188,4 +190,4 @@ tools/                   fixture generators, theme generator, render and check h
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The bundled Lucide icon font is ISC licensed (`addons/openui/icons/lucide/LICENSE`). OpenUI and OpenUI Lang are by Thesys; this project is an independent renderer.
+MIT, see [LICENSE](LICENSE). The bundled Lucide icon font is [ISC licensed](addons/openui/icons/lucide/LICENSE). Thanks to Thesys for OpenUI and the reference implementations [lang core](https://www.npmjs.com/package/@openuidev/lang-core) and [React UI](https://www.npmjs.com/package/@openuidev/react-ui). This is an independent renderer.
