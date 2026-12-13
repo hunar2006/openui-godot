@@ -35,7 +35,7 @@ const IDLE_TIMEOUT_MS := 60000
 ## Base URL of the OpenAI compatible API (without /chat/completions).
 @export var base_url := NEBIUS
 ## Model name.
-@export var model := "meta-llama/Llama-3.3-70B-Instruct"
+@export var model := "deepseek-ai/DeepSeek-V4.1-Flash-1017-fast"
 @export_range(0.0, 2.0, 0.05) var temperature := 0.3
 @export var max_tokens := 4096
 ## Renderer that receives the streamed text (optional).

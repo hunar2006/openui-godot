@@ -55,7 +55,7 @@ add_child(client)
 client.send("Show me a sales dashboard")
 ```
 
-The client defaults to Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1`, model `meta-llama/Llama-3.3-70B-Instruct`). On desktop, set `NEBIUS_API_KEY`, `OPENUI_API_KEY` or `OPENAI_API_KEY` in the environment. The client reads a key only for its matching provider. Without a key, `send()` plays the `replay_text` argument if supplied.
+The client defaults to Nebius Token Factory (`https://api.tokenfactory.nebius.com/v1`, model `deepseek-ai/DeepSeek-V4.1-Flash-1017-fast`). On desktop, set `NEBIUS_API_KEY`, `OPENUI_API_KEY` or `OPENAI_API_KEY` in the environment. The client reads a key only for its matching provider. Without a key, `send()` plays the `replay_text` argument if supplied.
 
 ### Renderer API
 
