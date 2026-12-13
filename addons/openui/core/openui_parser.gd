@@ -88,7 +88,9 @@ func _pick_entry(stmt_map: Dictionary) -> Dictionary:
 
 
 ## Gives every component call a stable id: the statement id for the call that
-## is the whole statement, "id.N" for calls nested inside it.
+## is the whole statement, "id.N" for calls nested inside it. The same walk
+## records the names the statement refers to: "_state_refs" ($variables),
+## "_refs" (statements) and "_loop_vars" (@Each variables).
 static func stamp_component_ids(stmt: Dictionary) -> void:
 	if stmt.get("_stamped", false):
 		return
@@ -96,7 +98,21 @@ static func stamp_component_ids(stmt: Dictionary) -> void:
 	var expr := stmt_expr(stmt)
 	var id: String = stmt["id"]
 	var counter := [0]
+	var state_refs := {}
+	var refs := {}
+	var loop_vars := {}
+	stmt["_state_refs"] = state_refs
+	stmt["_refs"] = refs
+	stmt["_loop_vars"] = loop_vars
 	OpenUIAst.walk(expr, func(node: Dictionary) -> void:
+		if node["k"] == "StateRef":
+			state_refs[node["n"]] = true
+		elif node["k"] == "Ref":
+			refs[node["n"]] = true
+		elif node["k"] == "Comp" and node["name"] == "Each" and node["args"].size() >= 3:
+			var loop_var: Dictionary = node["args"][1]
+			if loop_var["k"] == "Ref" or loop_var["k"] == "Str":
+				loop_vars[loop_var.get("n", loop_var.get("v"))] = true
 		if OpenUIAst.is_component_call(node):
 			if is_same(node, expr):
 				node["componentId"] = id
@@ -105,12 +121,63 @@ static func stamp_component_ids(stmt: Dictionary) -> void:
 				counter[0] += 1)
 
 
-func build_result(stmt_map: Dictionary, was_incomplete: bool, stmt_count: int, partial_ref: Dictionary = {}) -> Dictionary:
+## Copies newly materialized values that later results of the same stream can
+## use unchanged from `ctx` into `reusable`. A value qualifies when it and
+## everything it refers to come from `completed` statements, resolved fully and
+## raised no errors, so reusing it skips nothing that has to be reported again.
+static func _keep_reusable(stmt_map: Dictionary, completed: Dictionary, ctx: OpenUIMaterializeContext, reusable: Dictionary) -> void:
+	var rejected := {}
+	for err in ctx.errors:
+		rejected[err.get("statementId", "")] = true
+	# Values that did not resolve fully are never memoized, and the memo lists
+	# dependencies before their dependents.
+	for key in ctx.memo.keys().slice(reusable.size()):
+		var id: String = key.get_slice(":", 1)
+		var ok := not rejected.has(id) and _is_completed(id, stmt_map, completed)
+		if ok:
+			var loop_vars: Dictionary = stmt_map[id]["_loop_vars"]
+			for dep in stmt_map[id]["_refs"]:
+				if loop_vars.has(dep) and not stmt_map.has(dep):
+					continue
+				# A loop variable named like a statement is ambiguous: skip it.
+				if loop_vars.has(dep) or rejected.has(dep) or not _is_completed(dep, stmt_map, completed):
+					ok = false
+					break
+		if ok:
+			reusable[key] = ctx.memo[key]
+		else:
+			rejected[id] = true
+
+
+static func _is_completed(id: String, stmt_map: Dictionary, completed: Dictionary) -> bool:
+	return completed.has(id) and is_same(completed[id], stmt_map[id])
+
+
+## A reused value does not visit the statements it refers to, so mark them as
+## reached here.
+static func _reach_reused(stmt_map: Dictionary, unreached: Dictionary, reused: Dictionary) -> void:
+	var todo: Array = []
+	for key in reused:
+		var id: String = key.get_slice(":", 1)
+		if not unreached.has(id):
+			todo.append(id)
+	while not todo.is_empty() and not unreached.is_empty():
+		var stmt: Dictionary = stmt_map[todo.pop_back()]
+		for dep in stmt["_refs"]:
+			if not stmt["_loop_vars"].has(dep) and unreached.erase(dep):
+				todo.append(dep)
+
+
+## Builds the parse result for a statement map. A stream passes its finished
+## statements as `completed` and the same `reusable` Dictionary for every call
+## with the same `was_incomplete`, until one of those statements changes.
+func build_result(stmt_map: Dictionary, was_incomplete: bool, stmt_count: int, partial_ref: Dictionary = {}, completed: Dictionary = {}, reusable: Dictionary = {}) -> Dictionary:
 	var entry := _pick_entry(stmt_map)
 	var entry_id: Variant = entry.get("id")
 	for stmt in stmt_map.values():
 		stamp_component_ids(stmt)
 	var ctx := new_context(stmt_map, was_incomplete)
+	ctx.memo = reusable.duplicate()
 	for id in stmt_map:
 		if entry_id != null and id == entry_id:
 			continue
@@ -128,6 +195,10 @@ func build_result(stmt_map: Dictionary, was_incomplete: bool, stmt_count: int, p
 			root_expression = value
 
 	var extracted := _extract_statements(stmt_map.values(), ctx, partial_ref)
+
+	_reach_reused(stmt_map, ctx.unreached, reusable)
+	if not completed.is_empty():
+		_keep_reusable(stmt_map, completed, ctx, reusable)
 
 	ctx.current_statement_id = entry_id
 	if entry_id == null:
@@ -291,17 +362,11 @@ func _extract_statements(stmts: Array, ctx: OpenUIMaterializeContext, partial_re
 		ctx.with_statement(cycle[0], func() -> void:
 			V.push_issue(ctx, "Query", "", {"code": "query-cycle", "cycle": cycle}))
 	for stmt in stmts:
-		var nodes: Array = []
-		match stmt["kind"]:
-			"state": nodes = [stmt["init"]]
-			"value": nodes = [stmt["expr"]]
-			_: nodes = stmt["call"]["args"]
-		for node in nodes:
-			for dep in collect_state_refs(node):
-				if not partial_ref.is_empty() and dep == partial_ref["name"] and partial_ref["ids"].has(stmt["id"]):
-					continue
-				if not state.has(dep):
-					state[dep] = null
+		for dep in stmt["_state_refs"]:
+			if not partial_ref.is_empty() and dep == partial_ref["name"] and partial_ref["ids"].has(stmt["id"]):
+				continue
+			if not state.has(dep):
+				state[dep] = null
 	return {"stateDeclarations": state, "queryStatements": queries, "mutationStatements": mutations}
 
 

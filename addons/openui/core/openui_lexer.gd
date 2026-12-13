@@ -41,6 +41,9 @@ static func _tok(t: int, v: Variant = null, start: int = -1) -> Dictionary:
 	return {"t": t, "v": v, "start": start}
 
 
+static var _json_special := RegEx.create_from_string("[\\x00-\\x1f\"\\\\]")
+
+
 ## Splits source text into tokens. Always ends with an EOF token.
 static func tokenize(src: String) -> Array[Dictionary]:
 	var tokens: Array[Dictionary] = []
@@ -202,6 +205,9 @@ static func json_string_value(raw: String) -> Variant:
 	var n := raw.length()
 	if n < 2 or raw[0] != "\"" or raw[n - 1] != "\"":
 		return null
+	var inner := raw.substr(1, n - 2)
+	if _json_special.search(inner) == null:
+		return inner # No escapes and nothing invalid: the common case.
 	var out := ""
 	var i := 1
 	while i < n - 1:

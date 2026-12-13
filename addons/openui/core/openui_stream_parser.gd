@@ -8,6 +8,9 @@ extends RefCounted
 ## never break the tree: unresolved references are dropped until they arrive
 ## and nodes built from auto closed text are marked "partial".
 ##
+## Elements of finished statements are reused too, so results of one stream
+## share them. Treat results as read only.
+##
 ##   var sp := OpenUIStreamParser.new(parser)
 ##   var result := sp.set_text(text_so_far)      # on every chunk
 ##   var final := sp.set_text(full_text, true)   # when the stream ends
@@ -19,6 +22,11 @@ var _cleaned := ""
 var _completed_end := 0
 var _completed: Dictionary = {}
 var _completed_count := 0
+## Where preprocessing left off, see OpenUIStatements.preprocess().
+var _preprocess_state: Dictionary = {}
+## Reusable materialized values, see OpenUIParser.build_result(). Values depend
+## on the "incomplete" flag: [0] is for complete text, [1] for incomplete text.
+var _reusable: Array[Dictionary] = [{}, {}]
 var _tail_re := RegEx.create_from_string("\\$\\w+$")
 
 
@@ -46,9 +54,20 @@ func set_text(full_text: String, complete: bool = false) -> Dictionary:
 func reset() -> void:
 	_buf = ""
 	_cleaned = ""
+	_preprocess_state.clear()
+	_forget_completed()
+
+
+func _forget_completed() -> void:
 	_completed_end = 0
 	_completed.clear()
 	_completed_count = 0
+	_forget_reusable()
+
+
+func _forget_reusable() -> void:
+	_reusable[0].clear()
+	_reusable[1].clear()
 
 
 func _add_statement(text: String) -> void:
@@ -56,16 +75,16 @@ func _add_statement(text: String) -> void:
 	if t == "":
 		return
 	for s in OpenUIStatements.split(OpenUILexer.tokenize(t)):
+		if _completed.has(s["id"]):
+			_forget_reusable() # Rewritten: anything may depend on the old one.
 		_completed[s["id"]] = OpenUIParser.classify(s, OpenUIExpressionParser.parse(s["tokens"]))
 		_completed_count += 1
 
 
 func _refresh_cleaned() -> void:
-	var next := OpenUIStatements.preprocess(_buf)
+	var next := OpenUIStatements.preprocess(_buf, _preprocess_state)
 	if not next.begins_with(_cleaned.substr(0, _completed_end)):
-		_completed_end = 0
-		_completed.clear()
-		_completed_count = 0
+		_forget_completed()
 	_cleaned = next
 
 
@@ -120,19 +139,22 @@ func result(complete: bool = false) -> Dictionary:
 	if pending == "":
 		if _completed_count == 0:
 			return OpenUIParser.empty_result()
-		return parser.build_result(_completed, false, _completed_count)
+		return parser.build_result(_completed, false, _completed_count, {}, _completed, _reusable[0])
 	var closed := OpenUIStatements.auto_close(pending)
 	var incomplete: bool = closed["was_incomplete"]
+	var reusable := _reusable[1 if incomplete else 0]
 	var stmts := OpenUIStatements.split(OpenUILexer.tokenize(closed["text"]))
 	if stmts.is_empty():
 		if _completed_count == 0:
 			return OpenUIParser.empty_result(incomplete)
-		return parser.build_result(_completed, incomplete, _completed_count)
+		return parser.build_result(_completed, incomplete, _completed_count, {}, _completed, reusable)
 	var all := _completed.duplicate()
 	var pending_ids := {}
 	for s in stmts:
-		if _completed.has(s["id"]) and incomplete:
-			continue
+		if _completed.has(s["id"]):
+			if incomplete:
+				continue
+			reusable = {} # Overrides a finished statement for this result only.
 		all[s["id"]] = OpenUIParser.classify(s, OpenUIExpressionParser.parse(s["tokens"]))
 		pending_ids[s["id"]] = true
 	var partial_ref := {}
@@ -144,4 +166,4 @@ func result(complete: bool = false) -> Dictionary:
 			var again := RegEx.create_from_string("\\" + tail + "(?!\\w)")
 			if pending.ends_with(tail) and again.search(before) == null:
 				partial_ref = {"name": tail, "ids": pending_ids}
-	return parser.build_result(all, incomplete, _completed_count + stmts.size(), partial_ref)
+	return parser.build_result(all, incomplete, _completed_count + stmts.size(), partial_ref, _completed, reusable)
